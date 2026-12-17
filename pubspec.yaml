@@ -1,0 +1,13 @@
+name: stint_workspace
+description: Dart pub workspace for Stint (core domain package + API server).
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+
+workspace:
+  - packages/stint_core
+  - apps/api
+
+dev_dependencies:
+  lints: ^6.0.0

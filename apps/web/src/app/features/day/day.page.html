@@ -1,0 +1,125 @@
+<main class="page">
+  @if (validDate(); as day) {
+    <header class="row head">
+      <h1>{{ title() }}</h1>
+      <span class="spacer"></span>
+      <a class="btn small" [routerLink]="['/day', prev()]" aria-label="Previous day">‹</a>
+      <a class="btn small" [routerLink]="['/day', today()]">Today</a>
+      <a class="btn small" [routerLink]="['/day', next()]" aria-label="Next day">›</a>
+      <input type="date" aria-label="Go to date" [value]="day" (change)="goTo($event)" />
+    </header>
+
+    @if (projects.loaded() && projects.active().length === 0) {
+      <div class="alert info" role="status">
+        You have no active projects yet. <a routerLink="/projects">Create a project</a> to start
+        booking time.
+      </div>
+    } @else {
+      <div class="row tools">
+        <label for="paint-project">Paint with</label>
+        <select
+          id="paint-project"
+          [value]="activeProjectId() ?? ''"
+          (change)="selectProject($event)"
+        >
+          @for (project of projects.active(); track project.id) {
+            <option [value]="project.id">{{ project.name }}</option>
+          }
+        </select>
+        <span class="muted">Drag over free slots, or use the keyboard (see below).</span>
+        <span class="spacer"></span>
+        <strong class="mono" data-testid="day-total">{{ total() }} h</strong>
+      </div>
+    }
+
+    @if (entries.error(); as error) {
+      <div class="alert error" role="alert">
+        Could not load entries: {{ error.userMessage }}
+        <button class="btn small" type="button" (click)="entries.reload()">Retry</button>
+      </div>
+    }
+    @if (actionError(); as message) {
+      <div class="alert error" role="alert">
+        {{ message }}
+        <button class="btn small" type="button" (click)="actionError.set(null)">Dismiss</button>
+      </div>
+    }
+
+    @if (editing(); as entry) {
+      <app-entry-editor [entry]="entry" (closed)="closeEditor()" />
+    }
+
+    @if (!entries.loading() && !entries.error() && dayEntries().length === 0) {
+      <p class="empty" data-testid="day-empty">
+        Nothing booked on this day yet. Drag on the grid to add time.
+      </p>
+    }
+
+    <div class="grid" [class.loading]="entries.loading()">
+      @for (hour of hours; track hour) {
+        <span class="hour mono" [style.top.%]="(hour * 4 * 100) / 96">{{ hourLabel(hour) }}</span>
+      }
+      <div
+        #column
+        class="column"
+        role="group"
+        tabindex="0"
+        aria-label="Day grid, 15-minute slots. Arrow keys move, Enter starts and commits a range, Escape cancels."
+        (pointerdown)="onPointerDown($event, column)"
+        (pointermove)="onPointerMove($event, column)"
+        (pointerup)="onPointerUp($event, column)"
+        (pointercancel)="paint.cancel()"
+        (keydown)="onKeydown($event)"
+        (blur)="paint.cancel()"
+      >
+        @for (entry of dayEntries(); track entry.id) {
+          <button
+            type="button"
+            class="entry"
+            [class.pending]="isPending(entry)"
+            [style.top.%]="layout(entry).topPct"
+            [style.height.%]="layout(entry).heightPct"
+            [style.background]="colorOf(entry.projectId)"
+            [attr.aria-label]="entryLabel(entry)"
+            (click)="openEditor(entry)"
+            (keydown.delete)="removeEntry(entry, $event)"
+          >
+            <span class="entry-name">{{ projectName(entry.projectId) }}</span>
+            <span class="entry-time mono">{{ timeSpan(entry) }}</span>
+            @if (entry.note) {
+              <span class="entry-note">{{ entry.note }}</span>
+            }
+          </button>
+        }
+        @if (paint.preview(); as range) {
+          <div
+            class="preview"
+            aria-hidden="true"
+            [style.top.%]="layout(range).topPct"
+            [style.height.%]="layout(range).heightPct"
+            [style.background]="colorOf(activeProjectId())"
+          >
+            <span class="mono">{{ rangeLabel(range) }}</span>
+          </div>
+        }
+        <div
+          class="cursor"
+          aria-hidden="true"
+          #cursorEl
+          [style.top.%]="layout(cursorRange()).topPct"
+          [style.height.%]="layout(cursorRange()).heightPct"
+        ></div>
+      </div>
+    </div>
+    <p class="sr-only" role="status" aria-live="polite">{{ cursorAnnouncement() }}</p>
+    <p class="muted hint">
+      Keyboard: focus the grid, ↑/↓ move, Enter starts a range and commits it, Shift+↑/↓ extends,
+      Esc cancels. Focus an entry and press Enter to edit or Delete to remove it.
+    </p>
+  } @else {
+    <div class="empty" role="alert" data-testid="day-invalid">
+      <p>“{{ date() }}” is not a valid date.</p>
+      <a class="btn" [routerLink]="['/day', today()]">Go to today</a>
+    </div>
+  }
+</main>

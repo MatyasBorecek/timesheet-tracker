@@ -1,0 +1,111 @@
+/** Calendar helpers on ISO `YYYY-MM-DD` strings (local wall-clock dates, no time zones). */
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+const pad = (value: number): string => String(value).padStart(2, '0');
+
+export function toIsoDate(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Parses a strict ISO date; returns `null` for malformed or non-existent dates (2025-02-30). */
+export function parseIsoDate(value: string | null | undefined): Date | null {
+  const match = value ? ISO_DATE.exec(value) : null;
+  if (!match) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+    ? date
+    : null;
+}
+
+export function isIsoDate(value: string | null | undefined): value is string {
+  return parseIsoDate(value) !== null;
+}
+
+export function todayIso(nowMs: number): string {
+  return toIsoDate(new Date(nowMs));
+}
+
+export function addDays(iso: string, days: number): string {
+  const date = parseIsoDate(iso);
+  if (!date) throw new Error(`Invalid ISO date: ${iso}`);
+  date.setDate(date.getDate() + days);
+  return toIsoDate(date);
+}
+
+/** Whole days from `from` to `to` (negative when `to` is earlier). */
+export function daysBetween(from: string, to: string): number {
+  const a = parseIsoDate(from);
+  const b = parseIsoDate(to);
+  if (!a || !b) throw new Error(`Invalid ISO date: ${from} / ${to}`);
+  return Math.round(
+    (Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) -
+      Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) /
+      86_400_000,
+  );
+}
+
+/** Monday of the ISO week containing `iso`. */
+export function mondayOf(iso: string): string {
+  const date = parseIsoDate(iso);
+  if (!date) throw new Error(`Invalid ISO date: ${iso}`);
+  return addDays(iso, -((date.getDay() + 6) % 7));
+}
+
+export function isMonday(iso: string): boolean {
+  return parseIsoDate(iso)?.getDay() === 1;
+}
+
+export function monthRange(iso: string): { from: string; to: string } {
+  const date = parseIsoDate(iso);
+  if (!date) throw new Error(`Invalid ISO date: ${iso}`);
+  return {
+    from: toIsoDate(new Date(date.getFullYear(), date.getMonth(), 1)),
+    to: toIsoDate(new Date(date.getFullYear(), date.getMonth() + 1, 0)),
+  };
+}
+
+export function formatDateLong(iso: string, locale?: string): string {
+  const date = parseIsoDate(iso);
+  return date
+    ? date.toLocaleDateString(locale, {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      })
+    : iso;
+}
+
+export function formatDateShort(iso: string, locale?: string): string {
+  const date = parseIsoDate(iso);
+  return date
+    ? date.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'numeric' })
+    : iso;
+}
+
+/** `75` → `1:15`. */
+export function formatMinutes(minutes: number): string {
+  const total = Math.max(0, Math.round(minutes));
+  return `${Math.floor(total / 60)}:${pad(total % 60)}`;
+}
+
+/** `3725` → `01:02:05`. */
+export function formatClock(totalSeconds: number): string {
+  const total = Math.max(0, Math.floor(totalSeconds));
+  return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
+}
+
+/** Minute of day → `HH:MM` (1440 → `24:00`). */
+export function minuteToTime(minute: number): string {
+  return `${pad(Math.floor(minute / 60))}:${pad(minute % 60)}`;
+}
+
+/** `HH:MM` → minute of day; `null` when malformed. Accepts `24:00`. */
+export function timeToMinute(value: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const minute = Number(match[1]) * 60 + Number(match[2]);
+  return Number(match[2]) < 60 && minute <= 1440 ? minute : null;
+}

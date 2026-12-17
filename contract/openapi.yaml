@@ -1,0 +1,1115 @@
+openapi: 3.0.3
+info:
+  title: Stint API
+  version: 0.1.0
+  description: |
+    REST contract for **Stint** — a timesheet with 15-minute day blocks, weekly summary,
+    live timer and export. This file is the single source of truth: the Dart backend
+    implements it, the Angular client is generated from it (`npm run gen:client` in `apps/web`).
+
+    Conventions
+    - All times on the 15-minute grid are *local wall-clock* values: `date` (YYYY-MM-DD) +
+      `startMinute` (0..1425, multiple of 15) + `durationMinutes` (multiple of 15).
+    - Instants (`createdAt`, `startedAt`, ...) are RFC 3339 UTC.
+    - Errors use RFC 7807 Problem Details (`application/problem+json`) with a stable `code`.
+    - Realtime events (WebSocket `/api/v1/ws`) are described in `docs/realtime.md`;
+      their payload schemas live here under `components/schemas/RealtimeEvent`.
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local dev
+tags:
+  - name: system
+    description: Health and diagnostics
+  - name: auth
+    description: Registration, login and token lifecycle
+  - name: me
+    description: Current user profile and settings
+  - name: projects
+    description: Projects that time is booked against
+  - name: entries
+    description: Time entries on the 15-minute grid
+  - name: timer
+    description: Live timer (one per user), synced over WebSocket
+  - name: reports
+    description: Weekly summary and export
+security:
+  - bearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [system]
+      operationId: getHealth
+      security: []
+      summary: Liveness probe
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+  /auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      security: []
+      summary: Create an account and sign in
+      parameters:
+        - $ref: '#/components/parameters/ClientTypeHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created; refresh token set as httpOnly cookie (web) or returned in body (native).
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/RefreshCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      security: []
+      summary: Sign in with email + password
+      parameters:
+        - $ref: '#/components/parameters/ClientTypeHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Signed in
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/RefreshCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refresh
+      security: []
+      summary: Rotate the refresh token and issue a new access token
+      description: |
+        Web clients send the `stint_refresh` cookie; native clients send `refreshToken` in the body.
+        The presented refresh token is revoked and a new one is issued (rotation). Reuse of a
+        revoked token revokes the whole token family (theft detection).
+      parameters:
+        - $ref: '#/components/parameters/ClientTypeHeader'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New tokens
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/RefreshCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      security: []
+      summary: Revoke the current refresh token and clear the cookie
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '204':
+          description: Signed out (idempotent)
+
+  /me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: Current user profile
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [me]
+      operationId: updateMe
+      summary: Update profile settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMeRequest'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /projects:
+    get:
+      tags: [projects]
+      operationId: listProjects
+      summary: List my projects
+      parameters:
+        - name: includeArchived
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [projects]
+      operationId: createProject
+      summary: Create a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProjectRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /projects/{projectId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    patch:
+      tags: [projects]
+      operationId: updateProject
+      summary: Rename, recolor or (un)archive a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectRequest'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [projects]
+      operationId: deleteProject
+      summary: Delete a project without entries (archive it otherwise)
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /entries:
+    get:
+      tags: [entries]
+      operationId: listEntries
+      summary: List my time entries in an inclusive date range (max 93 days)
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Entries ordered by date, startMinute
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TimeEntry'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [entries]
+      operationId: createEntry
+      summary: Create an entry on the 15-minute grid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEntryRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeEntry'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /entries/{entryId}:
+    parameters:
+      - $ref: '#/components/parameters/EntryId'
+    patch:
+      tags: [entries]
+      operationId: updateEntry
+      summary: Move, resize, re-assign or re-describe an entry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEntryRequest'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeEntry'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [entries]
+      operationId: deleteEntry
+      summary: Delete an entry
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /timer:
+    get:
+      tags: [timer]
+      operationId: getTimer
+      summary: Current timer state
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimerState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      tags: [timer]
+      operationId: updateTimer
+      summary: Change project or note of the running timer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTimerRequest'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimerState'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [timer]
+      operationId: discardTimer
+      summary: Discard the running timer without creating entries
+      responses:
+        '200':
+          description: Timer discarded (idle state)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimerState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /timer/start:
+    post:
+      tags: [timer]
+      operationId: startTimer
+      summary: Start the live timer (one per user)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartTimerRequest'
+      responses:
+        '201':
+          description: Started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimerState'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /timer/stop:
+    post:
+      tags: [timer]
+      operationId: stopTimer
+      summary: Stop the timer and book the elapsed time onto the 15-minute grid
+      description: |
+        Booking rules (see docs/ARCHITECTURE.md § Timer booking):
+        1. Local start = `startedAt` shifted by `utcOffsetMinutes`, floored to 15 minutes.
+        2. Duration = elapsed rounded to the nearest 15 minutes, minimum 15.
+        3. The span is split at local midnight.
+        4. Slots already occupied by other entries are skipped, so the result can be
+           zero, one or several entries. Time is never double-booked.
+      responses:
+        '200':
+          description: Stopped
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StopTimerResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /reports/week:
+    get:
+      tags: [reports]
+      operationId: getWeekSummary
+      summary: Weekly summary (7 days starting at weekStart)
+      parameters:
+        - name: weekStart
+          in: query
+          required: true
+          description: First day of the week (any weekday is accepted; the UI sends Mondays).
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeekSummary'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /reports/export:
+    get:
+      tags: [reports]
+      operationId: exportEntries
+      summary: Export entries in a date range (max 366 days)
+      parameters:
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [csv, json]
+            default: csv
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: |
+            CSV columns: date,start,end,durationMinutes,project,client,note
+            (RFC 4180, UTF-8 with BOM so Excel opens it correctly).
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              example: attachment; filename="stint-2026-12-01_2026-12-31.csv"
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJson'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  headers:
+    RefreshCookie:
+      description: '`stint_refresh=<token>; HttpOnly; SameSite=Strict; Path=/api/v1/auth; Max-Age=2592000` (web clients only)'
+      schema:
+        type: string
+
+  parameters:
+    ClientTypeHeader:
+      name: X-Client-Type
+      in: header
+      required: false
+      description: '`native` = refresh token in the JSON body (Flutter). Omitted / `web` = httpOnly cookie.'
+      schema:
+        type: string
+        enum: [web, native]
+        default: web
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    EntryId:
+      name: entryId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    From:
+      name: from
+      in: query
+      required: true
+      schema:
+        type: string
+        format: date
+    To:
+      name: to
+      in: query
+      required: true
+      description: Inclusive
+      schema:
+        type: string
+        format: date
+
+  responses:
+    ValidationError:
+      description: Invalid input (code VALIDATION_FAILED, RANGE_TOO_LARGE, ...)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Missing/invalid/expired token or bad credentials (code UNAUTHORIZED, INVALID_CREDENTIALS, TOKEN_EXPIRED)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Resource does not exist or belongs to another user (code NOT_FOUND)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: |
+        Business rule violated. Codes: EMAIL_TAKEN, PROJECT_NAME_TAKEN, PROJECT_HAS_ENTRIES,
+        PROJECT_ARCHIVED, ENTRY_OVERLAP, TIMER_ALREADY_RUNNING, TIMER_NOT_RUNNING.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    Health:
+      type: object
+      required: [status, version]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        version:
+          type: string
+
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          example: https://stint.dev/problems/entry-overlap
+        title:
+          type: string
+          example: Entry overlaps another entry
+        status:
+          type: integer
+          example: 409
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        detail:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - RANGE_TOO_LARGE
+        - UNAUTHORIZED
+        - INVALID_CREDENTIALS
+        - TOKEN_EXPIRED
+        - NOT_FOUND
+        - EMAIL_TAKEN
+        - PROJECT_NAME_TAKEN
+        - PROJECT_HAS_ENTRIES
+        - PROJECT_ARCHIVED
+        - ENTRY_OVERLAP
+        - TIMER_ALREADY_RUNNING
+        - TIMER_NOT_RUNNING
+        - INTERNAL
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          example: startMinute
+        message:
+          type: string
+          example: must be a multiple of 15
+
+    RegisterRequest:
+      type: object
+      required: [email, password, displayName]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 10
+          maxLength: 128
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 60
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    RefreshRequest:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          description: Native clients only; web clients rely on the cookie.
+
+    AuthResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn, user]
+      properties:
+        accessToken:
+          type: string
+          description: JWT (HS256), 15 minutes
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresIn:
+          type: integer
+          description: Seconds until the access token expires
+          example: 900
+        refreshToken:
+          type: string
+          description: 'Present only when the request had `X-Client-Type: native`'
+        user:
+          $ref: '#/components/schemas/User'
+
+    User:
+      type: object
+      required: [id, email, displayName, weeklyTargetMinutes, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        weeklyTargetMinutes:
+          type: integer
+          minimum: 0
+          maximum: 10080
+          multipleOf: 15
+          example: 2400
+        createdAt:
+          type: string
+          format: date-time
+
+    UpdateMeRequest:
+      type: object
+      minProperties: 1
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 60
+        weeklyTargetMinutes:
+          type: integer
+          minimum: 0
+          maximum: 10080
+          multipleOf: 15
+
+    Project:
+      type: object
+      required: [id, name, color, archived, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        color:
+          $ref: '#/components/schemas/HexColor'
+        clientName:
+          type: string
+          nullable: true
+        archived:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    HexColor:
+      type: string
+      pattern: '^#[0-9A-Fa-f]{6}$'
+      example: '#FF6B1A'
+
+    CreateProjectRequest:
+      type: object
+      required: [name, color]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        color:
+          $ref: '#/components/schemas/HexColor'
+        clientName:
+          type: string
+          maxLength: 80
+          nullable: true
+
+    UpdateProjectRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        color:
+          $ref: '#/components/schemas/HexColor'
+        clientName:
+          type: string
+          maxLength: 80
+          nullable: true
+        archived:
+          type: boolean
+
+    EntrySource:
+      type: string
+      enum: [manual, timer]
+
+    TimeEntry:
+      type: object
+      required: [id, projectId, date, startMinute, durationMinutes, note, source, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        startMinute:
+          type: integer
+          minimum: 0
+          maximum: 1425
+          multipleOf: 15
+          description: Minutes since local midnight
+        durationMinutes:
+          type: integer
+          minimum: 15
+          maximum: 1440
+          multipleOf: 15
+          description: startMinute + durationMinutes <= 1440
+        note:
+          type: string
+          maxLength: 500
+        source:
+          $ref: '#/components/schemas/EntrySource'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreateEntryRequest:
+      type: object
+      required: [projectId, date, startMinute, durationMinutes]
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        startMinute:
+          type: integer
+          minimum: 0
+          maximum: 1425
+          multipleOf: 15
+        durationMinutes:
+          type: integer
+          minimum: 15
+          maximum: 1440
+          multipleOf: 15
+        note:
+          type: string
+          maxLength: 500
+          default: ''
+
+    UpdateEntryRequest:
+      type: object
+      minProperties: 1
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+        startMinute:
+          type: integer
+          minimum: 0
+          maximum: 1425
+          multipleOf: 15
+        durationMinutes:
+          type: integer
+          minimum: 15
+          maximum: 1440
+          multipleOf: 15
+        note:
+          type: string
+          maxLength: 500
+
+    TimerState:
+      type: object
+      required: [running]
+      description: When `running` is false, all other fields are absent.
+      properties:
+        running:
+          type: boolean
+        projectId:
+          type: string
+          format: uuid
+        note:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        utcOffsetMinutes:
+          type: integer
+          minimum: -840
+          maximum: 840
+          description: Client UTC offset captured at start; used to map the span onto local days.
+        serverTime:
+          type: string
+          format: date-time
+          description: Server clock at response time, lets clients correct clock skew for the ticking display.
+
+    StartTimerRequest:
+      type: object
+      required: [projectId, utcOffsetMinutes]
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        note:
+          type: string
+          maxLength: 500
+          default: ''
+        utcOffsetMinutes:
+          type: integer
+          minimum: -840
+          maximum: 840
+          example: 60
+
+    UpdateTimerRequest:
+      type: object
+      minProperties: 1
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        note:
+          type: string
+          maxLength: 500
+
+    StopTimerResponse:
+      type: object
+      required: [timer, entries]
+      properties:
+        timer:
+          $ref: '#/components/schemas/TimerState'
+        entries:
+          type: array
+          description: Entries created by this stop (0..n, see booking rules)
+          items:
+            $ref: '#/components/schemas/TimeEntry'
+
+    ProjectMinutes:
+      type: object
+      required: [projectId, minutes]
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        minutes:
+          type: integer
+          minimum: 0
+
+    DaySummary:
+      type: object
+      required: [date, totalMinutes, byProject]
+      properties:
+        date:
+          type: string
+          format: date
+        totalMinutes:
+          type: integer
+          minimum: 0
+        byProject:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectMinutes'
+
+    WeekSummary:
+      type: object
+      required: [weekStart, weekEnd, totalMinutes, targetMinutes, days, byProject]
+      properties:
+        weekStart:
+          type: string
+          format: date
+        weekEnd:
+          type: string
+          format: date
+          description: Inclusive (weekStart + 6 days)
+        totalMinutes:
+          type: integer
+          minimum: 0
+        targetMinutes:
+          type: integer
+          minimum: 0
+          description: User's weeklyTargetMinutes at query time
+        days:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            $ref: '#/components/schemas/DaySummary'
+        byProject:
+          type: array
+          description: Sorted by minutes, descending
+          items:
+            $ref: '#/components/schemas/ProjectMinutes'
+
+    ExportJson:
+      type: object
+      required: [from, to, generatedAt, entries, projects]
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        generatedAt:
+          type: string
+          format: date-time
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeEntry'
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+
+    # ---- Realtime (WebSocket /api/v1/ws) — see docs/realtime.md ----
+    RealtimeEventType:
+      type: string
+      enum:
+        - auth.ok
+        - timer.updated
+        - entry.created
+        - entry.updated
+        - entry.deleted
+        - project.upserted
+        - project.deleted
+        - pong
+
+    RealtimeEvent:
+      type: object
+      description: Server → client message. Exactly one payload field is set, matching `type`.
+      required: [type, sentAt]
+      properties:
+        type:
+          $ref: '#/components/schemas/RealtimeEventType'
+        sentAt:
+          type: string
+          format: date-time
+        timer:
+          $ref: '#/components/schemas/TimerState'
+        entry:
+          $ref: '#/components/schemas/TimeEntry'
+        project:
+          $ref: '#/components/schemas/Project'
+        id:
+          type: string
+          format: uuid
+          description: Deleted resource id (entry.deleted, project.deleted)
+
+    RealtimeCommand:
+      type: object
+      description: Client → server message.
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [auth, ping]
+        token:
+          type: string
+          description: Access JWT, required for `auth` (must be the first message, within 5 s).

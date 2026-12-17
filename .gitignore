@@ -1,0 +1,29 @@
+# Dart
+.dart_tool/
+build/
+*.g.dart.tmp
+pubspec_overrides.yaml
+# SQLite
+*.db
+*.db-shm
+*.db-wal
+# Node / Angular
+node_modules/
+dist/
+.angular/
+coverage/
+# E2E
+test-results/
+playwright-report/
+# Env / secrets
+.env
+.env.*
+!.env.example
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+# Claude local
+.claude/settings.local.json

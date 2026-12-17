@@ -1,0 +1,9 @@
+extends:
+  - recommended
+rules:
+  # /health and /auth/logout legitimately have no 4xx responses.
+  operation-4xx-response: off
+  # Realtime schemas are not referenced by REST paths but are part of the contract (docs/realtime.md).
+  no-unused-components: off
+  no-server-example.com: off
+  info-license: off

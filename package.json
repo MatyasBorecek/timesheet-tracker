@@ -1,0 +1,12 @@
+{
+  "name": "stint-workspace",
+  "private": true,
+  "description": "Repo-level tooling for Stint (contract lint). App code lives in apps/*.",
+  "scripts": {
+    "lint:contract": "redocly lint contract/openapi.yaml",
+    "docs:contract": "redocly build-docs contract/openapi.yaml -o dist/api-docs.html"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^2.0.0"
+  }
+}

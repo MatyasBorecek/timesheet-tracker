@@ -13,7 +13,7 @@ import { RefreshRequest } from '../../models/refresh-request';
 export interface Refresh$Params {
 
 /**
- * `native` = refresh token in the JSON body (Flutter). Omitted / `web` = httpOnly cookie.
+ * `native` = refresh token in the JSON body (Flutter), case-insensitive. Omitted / `web` / any other value = httpOnly cookie.
  */
   'X-Client-Type'?: 'web' | 'native';
       body?: RefreshRequest

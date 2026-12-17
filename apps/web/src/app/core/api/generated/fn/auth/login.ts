@@ -13,7 +13,7 @@ import { LoginRequest } from '../../models/login-request';
 export interface Login$Params {
 
 /**
- * `native` = refresh token in the JSON body (Flutter). Omitted / `web` = httpOnly cookie.
+ * `native` = refresh token in the JSON body (Flutter), case-insensitive. Omitted / `web` / any other value = httpOnly cookie.
  */
   'X-Client-Type'?: 'web' | 'native';
       body: LoginRequest

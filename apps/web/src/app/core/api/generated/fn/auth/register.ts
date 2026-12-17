@@ -13,7 +13,7 @@ import { RegisterRequest } from '../../models/register-request';
 export interface Register$Params {
 
 /**
- * `native` = refresh token in the JSON body (Flutter). Omitted / `web` = httpOnly cookie.
+ * `native` = refresh token in the JSON body (Flutter), case-insensitive. Omitted / `web` / any other value = httpOnly cookie.
  */
   'X-Client-Type'?: 'web' | 'native';
       body: RegisterRequest

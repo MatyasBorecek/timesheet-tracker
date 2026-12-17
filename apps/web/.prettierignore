@@ -1,0 +1,5 @@
+src/app/core/api/generated/
+dist/
+.angular/
+coverage/
+package-lock.json

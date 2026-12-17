@@ -1,0 +1,317 @@
+/* ==========================================================================
+   STINT — design tokens                                         v1.0
+   Source of truth for the look. Spec + rationale: design/DESIGN.md
+   Everything is a CSS custom property prefixed --st-.
+
+   Theming:   <html data-theme="dark">   (default — also when the attribute is absent)
+              <html data-theme="light">
+   "Auto" is resolved in JS (matchMedia('(prefers-color-scheme: light)')) and written
+   to data-theme, so this file carries each palette exactly once.
+
+   Fonts (free, self-hostable — npm, exact packages):
+     @fontsource-variable/big-shoulders-display  ^5   display / numerals   family 'Big Shoulders Display Variable'
+     @fontsource-variable/geist                  ^5   UI text              family 'Geist Variable'
+     @fontsource-variable/geist-mono             ^5   times, data, labels  family 'Geist Mono Variable'
+   Angular: add the three `each @fontsource-variable package index.css` files to the styles array in angular.json.
+   Prototype: design/fonts.css (a latin + latin-ext copy of the same files).
+
+   Contrast contract (checked by `node design/tools/check-contrast.mjs`): every text token pair listed in
+   that script passes WCAG AA (4.5:1; 3:1 for large text and UI boundaries) in BOTH themes.
+   ========================================================================== */
+
+/* -------------------------------------------------------------------------
+   1. THEME-INDEPENDENT TOKENS
+   ------------------------------------------------------------------------- */
+:root {
+  /* --- Typeface stacks ------------------------------------------------- */
+  --st-font-display: 'Big Shoulders Display Variable', 'Barlow Condensed', 'Arial Narrow', Impact, sans-serif;
+  --st-font-sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --st-font-mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+
+  /* --- Type scale (px at 1rem = 16px; fluid steps use clamp) -------------- */
+  --st-text-2xs: 0.6875rem;   /* 11  eyebrow / tick labels (mono, uppercase, tracked) */
+  --st-text-xs: 0.75rem;      /* 12  captions, helper text */
+  --st-text-sm: 0.8125rem;    /* 13  dense UI: table cells, chips, grid labels */
+  --st-text-base: 0.9375rem;  /* 15  body */
+  --st-text-md: 1.0625rem;    /* 17  lead, input text on touch */
+  --st-text-lg: 1.25rem;      /* 20  card titles */
+  --st-text-xl: 1.5rem;       /* 24  section titles */
+  --st-text-2xl: 2rem;        /* 32  page title (display face) */
+  --st-text-3xl: clamp(2.5rem, 2rem + 2vw, 3.5rem);        /* 40→56  */
+  --st-text-4xl: clamp(3.5rem, 2.5rem + 4vw, 6rem);        /* 56→96  display numerals */
+  --st-text-5xl: clamp(5rem, 3rem + 8vw, 10.5rem);         /* 80→168 hero numeral */
+
+  --st-leading-none: 0.84;    /* display only */
+  --st-leading-tight: 1.1;
+  --st-leading-snug: 1.3;
+  --st-leading-normal: 1.5;
+
+  --st-weight-regular: 400;
+  --st-weight-medium: 500;
+  --st-weight-semibold: 600;
+  --st-weight-display: 800;   /* Big Shoulders at 800 is the signature weight */
+
+  --st-tracking-display: -0.005em;
+  --st-tracking-tight: -0.01em;
+  --st-tracking-normal: 0;
+  --st-tracking-label: 0.14em;  /* uppercase mono labels */
+
+  --st-numeric: tabular-nums slashed-zero;  /* font-variant-numeric for every time value */
+
+  /* --- Spacing: 4px base --------------------------------------------------- */
+  --st-space-0: 0;
+  --st-space-1: 0.25rem;   /*  4 */
+  --st-space-2: 0.5rem;    /*  8 */
+  --st-space-3: 0.75rem;   /* 12 */
+  --st-space-4: 1rem;      /* 16 */
+  --st-space-5: 1.25rem;   /* 20 */
+  --st-space-6: 1.5rem;    /* 24 */
+  --st-space-8: 2rem;      /* 32 */
+  --st-space-10: 2.5rem;   /* 40 */
+  --st-space-12: 3rem;     /* 48 */
+  --st-space-16: 4rem;     /* 64 */
+  --st-space-20: 5rem;     /* 80 */
+  --st-space-24: 6rem;     /* 96 */
+
+  /* --- Radius: small and precise — this is instrumentation, not a toy ------ */
+  --st-radius-xs: 2px;     /* grid blocks, tick marks */
+  --st-radius-sm: 4px;     /* chips, inputs inner */
+  --st-radius-md: 8px;     /* buttons, inputs */
+  --st-radius-lg: 14px;    /* cards */
+  --st-radius-xl: 22px;    /* dialogs, timer dock */
+  --st-radius-pill: 999px;
+
+  /* --- Borders --------------------------------------------------------------- */
+  --st-border-width: 1px;
+  --st-border-width-strong: 2px;
+
+  /* --- Motion -------------------------------------------------------------- */
+  --st-dur-instant: 90ms;   /* press, toggle */
+  --st-dur-fast: 140ms;     /* hover, focus */
+  --st-dur-base: 220ms;     /* menus, chips, tooltips */
+  --st-dur-slow: 360ms;     /* dialogs, page transitions, bar growth */
+  --st-dur-slower: 600ms;   /* ring/numeral reveal */
+  --st-dur-ambient: 2400ms; /* live pulse loop */
+  --st-ease-out: cubic-bezier(0.16, 1, 0.3, 1);      /* expo-out: default for entering */
+  --st-ease-in: cubic-bezier(0.7, 0, 0.84, 0);       /* leaving */
+  --st-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);  /* moving between two on-screen states */
+  --st-ease-snap: cubic-bezier(0.34, 1.4, 0.64, 1);  /* tiny overshoot: painted block lands on grid */
+  --st-ease-linear: linear;
+
+  /* --- Layout --------------------------------------------------------------- */
+  --st-bp-sm: 480px;   /* JS mirror of the @media values; custom properties cannot be used in @media */
+  --st-bp-md: 768px;
+  --st-bp-lg: 1024px;
+  --st-bp-xl: 1280px;
+  --st-bp-2xl: 1536px;
+  --st-container-max: 1440px;
+  --st-gutter: 1rem;        /* 16 on mobile … */
+  --st-margin: 1rem;        /* page side margin */
+  --st-rail-w: 4.5rem;      /* 72  collapsed nav rail (desktop ≥1024) */
+  --st-rail-w-open: 14.5rem;/* 232 expanded nav rail (≥1280) */
+  --st-tabbar-h: 4rem;      /* 64  bottom tab bar (<1024) */
+  --st-topbar-h: 3.5rem;    /* 56 */
+  --st-dock-h: 4.5rem;      /* 72  timer dock */
+  --st-touch-min: 2.75rem;  /* 44  minimum hit area */
+
+  /* --- Day grid geometry ------------------------------------------------------ */
+  --st-slot-h: 1.5rem;      /* 24 px per 15 min → 96 px per hour */
+  --st-slot-count: 96;
+  --st-hour-label-w: 3.5rem;/* 56 */
+
+  /* --- Z-index scale ------------------------------------------------------------ */
+  --st-z-base: 0;
+  --st-z-grid-block: 2;
+  --st-z-now: 4;
+  --st-z-sticky: 20;
+  --st-z-dock: 30;
+  --st-z-nav: 40;
+  --st-z-overlay: 60;
+  --st-z-dialog: 70;
+  --st-z-toast: 90;
+
+  /* --- Texture: film grain as a data-URI SVG (feTurbulence). Overlay at --st-grain-opacity. */
+  --st-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+@media (min-width: 768px) {
+  :root { --st-gutter: 1.5rem; --st-margin: 1.5rem; }
+}
+@media (min-width: 1280px) {
+  :root { --st-margin: 2.5rem; }
+}
+
+/* Reduced motion: every transition/animation duration collapses to ~0 (state still changes, nothing travels). */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --st-dur-instant: 1ms; --st-dur-fast: 1ms; --st-dur-base: 1ms;
+    --st-dur-slow: 1ms; --st-dur-slower: 1ms; --st-dur-ambient: 1ms;
+  }
+}
+
+/* -------------------------------------------------------------------------
+   2. DARK THEME (default) — "Asphalt"
+   ------------------------------------------------------------------------- */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces: depth = lightness. 0 canvas → 3 raised. */
+  --st-bg-0: #0a0b0f;      /* app canvas */
+  --st-bg-1: #11131a;      /* cards, panels, rail */
+  --st-bg-2: #171a23;      /* hover, inputs, nested */
+  --st-bg-3: #1f2330;      /* pressed, selected row, popovers */
+  --st-bg-inverse: #f3f1ea;
+  --st-scrim: rgb(5 6 9 / 0.72);
+
+  /* Lines */
+  --st-line-1: rgb(243 241 234 / 0.07);   /* hairline: grid 15-min lines, card edges */
+  --st-line-2: rgb(243 241 234 / 0.14);   /* dividers, hour lines */
+  --st-line-3: rgb(243 241 234 / 0.26);   /* emphasised separators */
+  --st-border-control: #7b829b;           /* inputs / buttons outline: ≥3:1 on bg-1/2 (WCAG 1.4.11) */
+
+  /* Text */
+  --st-text-1: #f3f1ea;    /* primary — warm paper white, never pure #fff */
+  --st-text-2: #b6bbc8;    /* secondary */
+  --st-text-3: #8f96ab;    /* tertiary / placeholders — still ≥4.5:1 on every surface */
+  --st-text-disabled: #5c6277;
+  --st-text-on-inverse: #0a0b0f;
+
+  /* Signature accent — "Sector Purple" */
+  --st-accent: #7655ff;            /* fills: primary button, selection, focus */
+  --st-accent-hover: #6a49ff;
+  --st-accent-press: #5a3ce6;
+  --st-accent-text: #ac9fff;       /* accent as text/icon on dark surfaces */
+  --st-accent-soft: rgb(118 85 255 / 0.16);
+  --st-accent-line: rgb(118 85 255 / 0.55);
+  --st-on-accent: #ffffff;
+  --st-accent-glow: 0 0 0 1px rgb(118 85 255 / 0.5), 0 8px 32px -8px rgb(118 85 255 / 0.55);
+
+  /* Secondary — "Sector Green": live / running / target reached / success */
+  --st-live: #2bf0a8;
+  --st-live-soft: rgb(43 240 168 / 0.14);
+  --st-live-line: rgb(43 240 168 / 0.5);
+  --st-on-live: #03140d;
+  --st-live-text: #2bf0a8;
+
+  /* Status */
+  --st-warn: #ffc53d;
+  --st-warn-soft: rgb(255 197 61 / 0.14);
+  --st-warn-text: #ffc53d;
+  --st-on-warn: #1a1200;
+  --st-danger: #ff4d5e;
+  --st-danger-soft: rgb(255 77 94 / 0.14);
+  --st-danger-text: #ff7a87;
+  --st-on-danger: #1a0508;
+
+  /* Data-viz: 12 project colours, in the order they are handed out. Each is ≥4.5:1 as TEXT on bg-1/bg-2/bg-3 and
+     carries ink text (--st-on-proj) at ≥4.5:1 when used as a fill. Names are for docs only. */
+  --st-proj-1:  #00cae1;  /* Cyan      */
+  --st-proj-2:  #fe8c2c;  /* Tangerine */
+  --st-proj-3:  #c78fff;  /* Orchid    */
+  --st-proj-4:  #53ca6d;  /* Pitch     */
+  --st-proj-5:  #ff7aa5;  /* Rose      */
+  --st-proj-6:  #7ba8ff;  /* Cobalt    */
+  --st-proj-7:  #daa500;  /* Amber     */
+  --st-proj-8:  #00cfa1;  /* Mint      */
+  --st-proj-9:  #ff7d76;  /* Flare     */
+  --st-proj-10: #f17fd3;  /* Magenta   */
+  --st-proj-11: #a5bb16;  /* Citron    */
+  --st-proj-12: #00baff;  /* Sky       */
+  --st-on-proj: #07080c;  /* text on a project-coloured fill */
+
+  /* Elevation (dark = border + faint shadow; light comes from lighter surface) */
+  --st-shadow-1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(0 0 0 / 0.5);
+  --st-shadow-2: 0 1px 0 rgb(255 255 255 / 0.05) inset, 0 8px 24px -6px rgb(0 0 0 / 0.65);
+  --st-shadow-3: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 24px 64px -12px rgb(0 0 0 / 0.8);
+
+  /* Focus ring: two-tone so it reads on any surface */
+  --st-focus: #c9bfff;
+  --st-focus-ring: 0 0 0 2px var(--st-bg-0), 0 0 0 4px var(--st-focus);
+
+  /* Texture */
+  --st-grain-opacity: 0.05;
+  --st-grid-line: rgb(243 241 234 / 0.045);   /* blueprint grid for hero panels */
+
+  /* Grid-specific */
+  --st-slot-off-hours: rgb(0 0 0 / 0.22);     /* 00–06, 22–24 dimming */
+  --st-now: #ff4d5e;                          /* now-line */
+  --st-selection: rgb(118 85 255 / 0.28);
+}
+
+/* -------------------------------------------------------------------------
+   3. LIGHT THEME — "Paper"
+   ------------------------------------------------------------------------- */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --st-bg-0: #f2f0ea;
+  --st-bg-1: #ffffff;
+  --st-bg-2: #f8f7f3;
+  --st-bg-3: #ebe8df;
+  --st-bg-inverse: #0d0f14;
+  --st-scrim: rgb(242 240 234 / 0.78);
+
+  --st-line-1: rgb(13 15 20 / 0.07);
+  --st-line-2: rgb(13 15 20 / 0.14);
+  --st-line-3: rgb(13 15 20 / 0.28);
+  --st-border-control: #7d8294;
+
+  --st-text-1: #0d0f14;
+  --st-text-2: #424856;
+  --st-text-3: #5a6072;
+  --st-text-disabled: #9a9eac;
+  --st-text-on-inverse: #f3f1ea;
+
+  --st-accent: #5b3bf0;
+  --st-accent-hover: #4e2fe0;
+  --st-accent-press: #4326c8;
+  --st-accent-text: #4f2fe6;
+  --st-accent-soft: rgb(91 59 240 / 0.1);
+  --st-accent-line: rgb(91 59 240 / 0.5);
+  --st-on-accent: #ffffff;
+  --st-accent-glow: 0 0 0 1px rgb(91 59 240 / 0.4), 0 8px 24px -8px rgb(91 59 240 / 0.45);
+
+  --st-live: #00a46d;
+  --st-live-soft: rgb(0 140 92 / 0.12);
+  --st-live-line: rgb(0 140 92 / 0.5);
+  --st-on-live: #02150d;
+  --st-live-text: #006b46;
+
+  --st-warn: #f2a900;
+  --st-warn-soft: rgb(190 120 0 / 0.12);
+  --st-warn-text: #805300;
+  --st-on-warn: #1a1200;
+  --st-danger: #e0243b;
+  --st-danger-soft: rgb(224 36 59 / 0.1);
+  --st-danger-text: #b81c31;
+  --st-on-danger: #ffffff;
+
+  --st-proj-1:  #00768c;
+  --st-proj-2:  #b54a00;
+  --st-proj-3:  #8951bf;
+  --st-proj-4:  #007d20;
+  --st-proj-5:  #bc3a6a;
+  --st-proj-6:  #3e64ce;
+  --st-proj-7:  #946100;
+  --st-proj-8:  #007b54;
+  --st-proj-9:  #c13c3b;
+  --st-proj-10: #ad4193;
+  --st-proj-11: #627300;
+  --st-proj-12: #006eba;
+  --st-on-proj: #ffffff;
+
+  --st-shadow-1: 0 1px 2px rgb(13 15 20 / 0.08);
+  --st-shadow-2: 0 8px 24px -8px rgb(13 15 20 / 0.18), 0 1px 2px rgb(13 15 20 / 0.06);
+  --st-shadow-3: 0 24px 64px -16px rgb(13 15 20 / 0.3), 0 2px 6px rgb(13 15 20 / 0.08);
+
+  --st-focus: #4326c8;
+  --st-focus-ring: 0 0 0 2px var(--st-bg-1), 0 0 0 4px var(--st-focus);
+
+  --st-grain-opacity: 0.07;
+  --st-grid-line: rgb(13 15 20 / 0.05);
+
+  --st-slot-off-hours: rgb(13 15 20 / 0.035);
+  --st-now: #e0243b;
+  --st-selection: rgb(91 59 240 / 0.18);
+}

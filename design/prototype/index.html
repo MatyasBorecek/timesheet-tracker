@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stint — design prototype</title>
+<meta name="claude:search" content="Interactive hi-fi prototype of Stint, a timesheet app with a dark telemetry look. Paint 15-minute blocks on the day grid by dragging, run a live timer, review the week against a target ring, manage projects and preview an export. Dark and light themes, responsive down to 390px.">
+<meta name="color-scheme" content="dark light">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../fonts.css">
+<link rel="stylesheet" href="styles.css">
+<script>
+  // no-flash theme init (see DESIGN.md §10)
+  (function () {
+    var t = 'dark';
+    try { t = localStorage.getItem('stint.theme') || 'dark'; } catch (e) {}
+    var r = t === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : t;
+    document.documentElement.setAttribute('data-theme', r);
+    document.documentElement.setAttribute('data-theme-pref', t);
+  })();
+</script>
+</head>
+<body data-shell="app">
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="app" id="app">
+  <nav class="rail" id="rail" aria-label="Primary"></nav>
+  <div class="stage">
+    <header class="topbar" id="topbar">
+      <a class="logo brand" href="#/day" aria-label="Stint — day view"></a>
+      <div class="grow"></div>
+      <span class="chip status live" id="conn" role="status"><i class="dot"></i><span>Live</span></span>
+      <button class="st-btn sm" id="btn-export" aria-haspopup="dialog" title="Export (E)"></button>
+      <button class="avatar" id="btn-user" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu">MN</button>
+    </header>
+    <main id="main" tabindex="-1"></main>
+  </div>
+</div>
+
+<nav class="tabbar" id="tabbar" aria-label="Primary"></nav>
+<div class="dockwrap"><section class="dock" id="dock" aria-label="Timer" data-running="false"></section></div>
+
+<div id="authroot"></div>
+<div id="toasts" aria-live="polite" aria-atomic="false"></div>
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+<div class="sr" id="sr" role="status" aria-live="polite"></div>
+
+<script src="data.js"></script>
+<script src="ui.js"></script>
+<script src="day.js"></script>
+<script src="week.js"></script>
+<script src="projects.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

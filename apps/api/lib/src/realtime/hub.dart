@@ -8,7 +8,6 @@ import 'package:stint_core/stint_core.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../clock.dart';
-import '../errors.dart';
 import '../services/timer_service.dart';
 import '../services/token_service.dart';
 import 'event_publisher.dart';
@@ -19,7 +18,13 @@ final _log = Logger('realtime');
 const closeMalformed = 4400;
 const closeUnauthenticated = 4401;
 const closeIdle = 4408;
-const closeGoingAway = 1001;
+
+/// Normal closure, used for server shutdown. `package:web_socket` refuses to
+/// send 1001 ("going away"), so the reason text carries the meaning.
+const closeNormal = 1000;
+
+/// Largest accepted client frame; the protocol only has tiny JSON messages.
+const _maxFrameChars = 16 * 1024;
 
 /// WebSocket hub: authenticates sockets, answers pings and fans events out to
 /// every socket of the owning user.
@@ -62,19 +67,19 @@ class RealtimeHub implements EventPublisher {
     }
   }
 
-  /// Closes every socket with 1001 (server shutting down).
+  /// Closes every socket with 1000 and reason "server shutting down".
   Future<void> close() async {
     _closed = true;
     await Future.wait([
       for (final c in _all.toList())
-        c.close(closeGoingAway, 'server shutting down'),
+        c.close(closeNormal, 'server shutting down'),
     ]);
   }
 
   void _onConnect(WebSocketChannel channel, String? protocol) {
     final connection = _Connection(this, channel);
     if (_closed) {
-      unawaited(connection.close(closeGoingAway, 'server shutting down'));
+      unawaited(connection.close(closeNormal, 'server shutting down'));
       return;
     }
     _all.add(connection);
@@ -102,6 +107,7 @@ class _Connection {
   final WebSocketChannel _channel;
   StreamSubscription<Object?>? _subscription;
   Timer? _timer;
+  Timer? _expiryTimer;
   String? userId;
   bool _closed = false;
 
@@ -151,7 +157,7 @@ class _Connection {
   }
 
   JsonMap? _parse(Object? frame) {
-    if (frame is! String) return null;
+    if (frame is! String || frame.length > _maxFrameChars) return null;
     try {
       final decoded = jsonDecode(frame);
       if (decoded is Map<String, Object?> && decoded['type'] is String) {
@@ -169,14 +175,22 @@ class _Connection {
       return;
     }
     final String id;
+    final DateTime expiresAt;
     try {
-      id = _hub._tokens.verify(token);
-    } on ApiException {
+      final claims = _hub._tokens.verifyClaims(token);
+      id = claims.userId;
+      expiresAt = claims.expiresAt;
+    } on Object {
       await close(closeUnauthenticated, 'invalid or expired token');
       return;
     }
     if (_closed || userId != null) return;
     userId = id;
+    // A socket never outlives the access token it authenticated with.
+    _expiryTimer = Timer(
+      expiresAt.difference(_hub._clock()),
+      () => close(closeUnauthenticated, 'token expired'),
+    );
     _hub._register(id, this);
     _restartIdleTimer();
     try {
@@ -212,7 +226,7 @@ class _Connection {
       _channel.sink.add(frame);
     } catch (e) {
       _log.fine('Send failed, dropping socket: $e');
-      unawaited(close(closeGoingAway, 'send failed'));
+      unawaited(close(closeNormal, 'send failed'));
     }
   }
 
@@ -236,6 +250,7 @@ class _Connection {
     if (_closed) return;
     _closed = true;
     _timer?.cancel();
+    _expiryTimer?.cancel();
     _hub._remove(this);
   }
 

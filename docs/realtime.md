@@ -32,10 +32,19 @@ transaction commits.
 - Reconnect: exponential backoff 0.5 s → 30 s with jitter; on reconnect the client re-fetches
   the visible data (events are not replayed).
 
+## Behaviour notes
+- The access token is verified **at handshake only**; an authenticated socket stays open after the token
+  expires. Clients refresh their token before reconnecting.
+- A repeated `auth` frame after authentication is ignored; any unknown `type` closes with 4400.
+- The `timer.updated` snapshot after `auth.ok` is best effort: if reading it fails the error is logged
+  and the socket stays open (clients also fetch `GET /timer` on connect).
+- `DELETE /timer` emits `timer.updated` only if a timer was running. Stopping a timer emits
+  `timer.updated` (idle) first, then one `entry.created` per booked entry.
+
 ## Close codes
 | code | meaning |
 |---|---|
 | 4400 | malformed frame |
-| 4401 | unauthenticated / token expired |
+| 4401 | invalid/expired token at handshake, a first frame that is not `auth`, or no `auth` within 5 s |
 | 4408 | idle timeout |
-| 1001 | server shutting down |
+| 1000 | server shutting down (reason text `server shutting down`; the Dart `web_socket` package cannot send 1001) — reconnect with backoff |

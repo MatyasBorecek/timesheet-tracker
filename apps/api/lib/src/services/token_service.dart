@@ -44,7 +44,14 @@ class TokenService {
 
   /// Returns the user id of a valid token. Expiry is judged against the
   /// injected clock, not the wall clock.
-  String verify(String token) {
+  String verify(String token) => verifyClaims(token).userId;
+
+  /// Like [verify] but also returns the expiry instant, so long-lived
+  /// connections can end together with their token.
+  ({String userId, DateTime expiresAt}) verifyClaims(String token) {
+    ApiException invalid() =>
+        ApiException.unauthorized('The access token is invalid.');
+    if (_algorithmOf(token) != 'HS256') throw invalid();
     final JWT jwt;
     try {
       jwt = JWT.verify(
@@ -53,22 +60,40 @@ class TokenService {
         checkExpiresIn: false,
         checkNotBefore: false,
       );
-    } on JWTException {
-      throw ApiException.unauthorized('The access token is invalid.');
+    } on Object {
+      // dart_jsonwebtoken rethrows some malformed-token failures as plain
+      // `Error`s; every failure to verify is a 401, never a 500.
+      throw invalid();
     }
     final payload = jwt.payload;
-    if (payload is! Map) {
-      throw ApiException.unauthorized('The access token is invalid.');
-    }
+    if (payload is! Map) throw invalid();
     final exp = payload['exp'];
     final sub = payload['sub'];
-    if (exp is! int || sub is! String || sub.isEmpty) {
-      throw ApiException.unauthorized('The access token is invalid.');
-    }
+    if (exp is! int || sub is! String || sub.isEmpty) throw invalid();
     if (_clock().millisecondsSinceEpoch ~/ 1000 >= exp) {
       throw ApiException.tokenExpired();
     }
-    return sub;
+    return (
+      userId: sub,
+      expiresAt: DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true),
+    );
+  }
+
+  /// The `alg` header of a compact JWT, or null when it cannot be read.
+  static String? _algorithmOf(String token) {
+    final parts = token.split('.');
+    if (parts.length != 3) return null;
+    try {
+      final header = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(parts[0]))),
+      );
+      if (header is Map && header['alg'] is String) {
+        return header['alg'] as String;
+      }
+    } on Object {
+      return null;
+    }
+    return null;
   }
 
   /// 256 random bits, URL-safe base64 without padding.

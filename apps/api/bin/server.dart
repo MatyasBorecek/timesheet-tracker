@@ -34,24 +34,38 @@ Future<void> main() async {
   });
 
   final done = Completer<void>();
+  final subscriptions = <StreamSubscription<ProcessSignal>>[];
   Future<void> shutdown(ProcessSignal signal) async {
     if (done.isCompleted) return;
     log.info('Received $signal, shutting down');
     purge.cancel();
     await app.hub.close();
-    await server
-        .close(force: false)
-        .timeout(
-          const Duration(seconds: 10),
-          onTimeout: () {
-            return server.close(force: true);
-          },
-        );
+    // `HttpServer.close` is typed `Future<void>` but returns a
+    // `Future<ServerSocket>` at runtime, which breaks `timeout`'s `onTimeout`
+    // type check; the async wrapper gives a genuine `Future<void>`.
+    Future<void> closeServer({required bool force}) async {
+      await server.close(force: force);
+    }
+
+    await closeServer(force: false).timeout(
+      const Duration(seconds: 10),
+      onTimeout: () {
+        log.warning('Graceful close timed out, forcing');
+        return closeServer(force: true);
+      },
+    );
     await app.close();
+    log.info('Shutdown complete');
+    // Active signal watchers keep the isolate (and so the process) alive.
+    for (final s in subscriptions) {
+      await s.cancel();
+    }
     done.complete();
   }
 
-  ProcessSignal.sigint.watch().listen(shutdown);
-  if (!Platform.isWindows) ProcessSignal.sigterm.watch().listen(shutdown);
+  subscriptions.add(ProcessSignal.sigint.watch().listen(shutdown));
+  if (!Platform.isWindows) {
+    subscriptions.add(ProcessSignal.sigterm.watch().listen(shutdown));
+  }
   await done.future;
 }

@@ -138,10 +138,10 @@ class StintApp {
   final AuthService _auth;
   final StintDatabase _db;
 
-  /// Deletes expired / revoked refresh tokens; call periodically.
+  /// Deletes expired refresh tokens; call periodically.
   Future<void> purgeExpiredTokens() => _auth.purgeExpiredTokens();
 
-  /// Closes every socket (1001) and the database.
+  /// Closes every socket (1000, "server shutting down") and the database.
   Future<void> close() async {
     await hub.close();
     await _db.close();

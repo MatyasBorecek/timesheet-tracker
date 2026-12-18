@@ -4,6 +4,10 @@ on:
     branches: [main, 'feat/**']
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   contract:
     runs-on: ubuntu-latest
@@ -16,7 +20,6 @@ jobs:
 
   dart:
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('pubspec.yaml') != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dart-lang/setup-dart@v1
@@ -26,11 +29,12 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed .
       - run: dart analyze --fatal-infos
       - run: dart test packages/stint_core
-      - run: dart test apps/api
+      # The API tests must run from the package directory: sqlite3 fails to initialise from the repo root.
+      - run: dart test
+        working-directory: apps/api
 
   web:
     runs-on: ubuntu-latest
-    if: ${{ hashFiles('apps/web/package.json') != '' }}
     defaults:
       run: { working-directory: apps/web }
     steps:
@@ -38,6 +42,47 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm, cache-dependency-path: apps/web/package-lock.json }
       - run: npm ci
+      - name: Generated API client is up to date with contract/openapi.yaml
+        run: |
+          npm run gen:client
+          git diff --exit-code -- src/app/core/api/generated \
+            || { echo '::error::Generated client is stale. Run "npm run gen:client" in apps/web and commit.'; exit 1; }
       - run: npm run lint
       - run: npm test -- --watch=false
       - run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_BASE_URL: http://localhost:8080
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack (api + web behind nginx)
+        # --wait blocks until both services report healthy (see the healthchecks in docker-compose.yml).
+        run: docker compose up --build --detach --wait --wait-timeout 180
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: e2e/package-lock.json }
+      - name: Install e2e dependencies and Chromium
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run Playwright
+        working-directory: e2e
+        run: npx playwright test
+      - name: Upload Playwright report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7
+      - name: Dump container logs
+        if: ${{ failure() }}
+        run: docker compose logs --no-color --tail 200
+      - name: Stop the stack
+        if: ${{ always() }}
+        run: docker compose down --volumes

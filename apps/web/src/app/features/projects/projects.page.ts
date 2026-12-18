@@ -16,7 +16,7 @@ import { toApiError } from '../../core/api/api-error';
 import { Project } from '../../core/api/generated';
 import { NOW } from '../../core/time/now';
 import { formatMinutes, mondayOf, todayIso } from '../../shared/dates';
-import { applyServerErrors, serverError } from '../../shared/form-errors';
+import { applyServerErrors, focusFirstInvalid, serverError } from '../../shared/form-errors';
 import {
   PROJECT_PALETTE,
   PROJECT_PALETTE_NAMES,
@@ -58,8 +58,8 @@ export class ProjectsPage {
   protected readonly store = inject(ProjectsStore);
   private readonly week = inject(WeekStore);
   private readonly toast = inject(ToastService);
-  private readonly fb = inject(FormBuilder).nonNullable;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly fb = inject(FormBuilder).nonNullable;
   private readonly nameInput = viewChild.required<ElementRef<HTMLInputElement>>('nameInput');
 
   protected readonly swatches: readonly Swatch[] = PROJECT_PALETTE.map((hex, i) => ({
@@ -198,7 +198,10 @@ export class ProjectsPage {
 
   protected async submit(): Promise<void> {
     this.form.markAllAsTouched();
-    if (this.form.invalid) return;
+    if (this.form.invalid) {
+      focusFirstInvalid(this.form, this.host.nativeElement);
+      return;
+    }
     const { name, clientName, color } = this.form.getRawValue();
     const client = clientName.trim();
     const trimmed = name.trim();

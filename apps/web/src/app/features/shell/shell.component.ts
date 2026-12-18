@@ -193,13 +193,16 @@ export class ShellComponent {
         filter((e): e is NavigationEnd => e instanceof NavigationEnd),
         takeUntilDestroyed(inject(DestroyRef)),
       )
-      .subscribe(() => {
+      .subscribe((event) => {
         this.menuOpen.set(false);
         const section = this.section();
         const sameSection = section === lastSection;
         lastSection = section;
         if (first) {
           first = false;
+          // A cold page load keeps the browser's own focus start. Arriving from sign-in (a later
+          // navigation id) the form that held focus is gone: land on the page heading instead.
+          if (event.id > 1) afterNextRender(() => this.focusPage(), { injector: this.injector });
           return;
         }
         // `[` / `]` and date pickers only change the date: keep focus where the user is.

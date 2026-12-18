@@ -284,6 +284,22 @@ describe('EntryEditorComponent', () => {
     expect(selectedLabel('ed-end')).toBe('12:00');
   });
 
+  it('moves focus to the project field when an entry is shown, not on its echo', async () => {
+    document.body.appendChild(root);
+    try {
+      fixture.componentRef.setInput('entry', b);
+      await settle();
+      expect(document.activeElement).toBe(select('ed-project'));
+
+      root.querySelector<HTMLInputElement>('#ed-note')!.focus();
+      fixture.componentRef.setInput('entry', { ...b, note: 'echo' });
+      await settle();
+      expect(document.activeElement?.id).toBe('ed-note');
+    } finally {
+      root.remove();
+    }
+  });
+
   it('keeps typed input when the same entry is replaced by a realtime echo', async () => {
     choose('ed-end', '10:30');
     fixture.componentRef.setInput('entry', { ...a, updatedAt: '2026-03-10T10:00:00Z' });

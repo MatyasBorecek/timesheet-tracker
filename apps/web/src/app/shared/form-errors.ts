@@ -5,6 +5,19 @@ import { ApiError } from '../core/api/api-error';
  * Copies `VALIDATION_FAILED` field errors onto matching controls (`{ server: message }`).
  * Returns the message to show at form level when nothing could be attributed to a field.
  */
+/**
+ * Moves focus to the first invalid form field inside `root`, so a failed submit lands the user on
+ * what needs fixing instead of leaving them on the button. Returns whether a field was focused.
+ */
+export function focusFirstInvalid(form: FormGroup, root: HTMLElement): boolean {
+  // Ask the form, not the ng-invalid classes: those only update on the next change detection.
+  const field = Array.from(root.querySelectorAll<HTMLElement>('[formControlName]')).find(
+    (el) => form.get(el.getAttribute('formControlName') ?? '')?.invalid,
+  );
+  field?.focus();
+  return !!field;
+}
+
 export function applyServerErrors(form: FormGroup, error: ApiError): string | null {
   let attributed = 0;
   for (const fieldError of error.fieldErrors) {

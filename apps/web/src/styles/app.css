@@ -107,3 +107,58 @@ a.st-btn {
   white-space: nowrap;
   border: 0;
 }
+
+/* Entry blocks are buttons: keep their meta line and note flush left like the name. */
+.ent {
+  text-align: left;
+}
+
+/* The brush select must stay readable when the chips take the row (or are hidden on phones). */
+.brush .st-select {
+  flex: none;
+  min-width: 10rem;
+  max-width: 16rem;
+}
+
+/* Selected segment: a clear state change in both themes, not just a lighter thumb. */
+.seg button[aria-checked='true'],
+.seg button[aria-selected='true'] {
+  background: var(--st-accent-soft);
+  color: var(--st-accent-text);
+  box-shadow: inset 0 0 0 1px var(--st-accent-line);
+}
+
+/* Sticky side panels must never sit under the floating timer dock. */
+@media (min-width: 1024px) {
+  .side,
+  .pform {
+    max-height: calc(100dvh - var(--st-topbar-h) - var(--st-dock-h) - 56px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Idle dock on a phone: the project picker gets the room; an all-zero clock says nothing. */
+  .dock .sel {
+    flex: 1 1 auto;
+  }
+  .dock[data-running='false'] .clock {
+    display: none;
+  }
+}
+
+/* Touch: every control at least 44 px tall. */
+@media (pointer: coarse), (max-width: 767px) {
+  .st-btn,
+  .st-btn.sm,
+  .st-select,
+  .st-input,
+  .seg-check {
+    min-height: 44px;
+  }
+  .seg-check input {
+    width: 24px;
+    height: 24px;
+  }
+}

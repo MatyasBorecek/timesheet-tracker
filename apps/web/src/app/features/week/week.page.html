@@ -7,7 +7,7 @@
           · This week
         }
       </p>
-      <h1 class="h1">Week of {{ title() }}</h1>
+      <h1 class="h1 display">Week of {{ title() }}</h1>
     </div>
     <nav class="daynav" aria-label="Week navigation">
       <a class="st-btn icon ghost" [routerLink]="['/week', prev()]" aria-label="Previous week">
@@ -159,6 +159,7 @@
                   [class.future]="col.future"
                   [routerLink]="['/day', col.date]"
                   [attr.aria-label]="col.label"
+                  [title]="col.tip"
                   [attr.aria-current]="col.isToday ? 'date' : null"
                 >
                   <span class="stack" [style]="{ '--v': col.value, '--i': col.index }">

@@ -3,21 +3,24 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { IconComponent } from './icon.component';
 import { ToastService } from './toast.service';
 
-/** Renders {@link ToastService} toasts. Warnings and errors are alerts; the rest are polite. */
+/**
+ * Renders {@link ToastService} toasts. Each toast is its own live region (errors are alerts, the
+ * rest polite status), so the container itself is not one: nested regions announce twice.
+ */
 @Component({
   selector: 'app-toast-host',
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { style: 'display: contents' },
   template: `
-    <div id="toasts" aria-live="polite">
+    <div id="toasts">
       @for (t of toasts.toasts(); track t.id) {
         <div
           class="toast"
           [class.live]="t.kind === 'live'"
           [class.warn]="t.kind === 'warn'"
           [class.bad]="t.kind === 'bad'"
-          [attr.role]="t.kind === 'warn' || t.kind === 'bad' ? 'alert' : 'status'"
+          [attr.role]="t.kind === 'bad' ? 'alert' : 'status'"
           (mouseenter)="toasts.pause(t.id)"
           (mouseleave)="toasts.resume(t.id)"
           (focusin)="toasts.pause(t.id)"

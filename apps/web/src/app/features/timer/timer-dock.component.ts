@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { toApiError } from '../../core/api/api-error';
 import { formatClock, formatDuration, minuteToTime } from '../../shared/dates';
@@ -6,6 +15,7 @@ import { projectColorVars } from '../../shared/project-color';
 import { Announcer } from '../../shared/ui/announcer.service';
 import { IconComponent } from '../../shared/ui/icon.component';
 import { ToastService } from '../../shared/ui/toast.service';
+import { EntriesStore } from '../../stores/entries.store';
 import { ProjectsStore } from '../../stores/projects.store';
 import { TimerStore } from '../../stores/timer.store';
 
@@ -159,6 +169,9 @@ export class TimerDockComponent {
   protected readonly projects = inject(ProjectsStore);
   private readonly toasts = inject(ToastService);
   private readonly announcer = inject(Announcer);
+  private readonly entries = inject(EntriesStore);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   protected readonly selectedProject = signal('');
   protected readonly note = signal('');
@@ -225,9 +238,11 @@ export class TimerDockComponent {
   protected start(): Promise<void> {
     const projectId = this.startProject();
     if (!projectId) return Promise.resolve();
+    const refocus = this.keepFocus();
     return this.act(
       async () => {
         await this.timer.start(projectId, this.note());
+        refocus();
         this.lastProject.set(projectId);
         this.note.set('');
         this.announcer.say(`Timer started on ${this.projectName(projectId)}.`);
@@ -241,10 +256,12 @@ export class TimerDockComponent {
   }
 
   protected stop(): Promise<void> {
+    const refocus = this.keepFocus();
     return this.act(
       async () => {
         const projectId = this.timer.state().projectId;
         const { entries } = await this.timer.stop();
+        refocus();
         if (projectId) {
           this.lastProject.set(projectId);
           this.selectedProject.set(projectId);
@@ -255,16 +272,21 @@ export class TimerDockComponent {
         }
         const total = entries.reduce((sum, e) => sum + e.durationMinutes, 0);
         const name = projectId ? this.projectName(projectId) : 'the project';
-        this.toasts.success(`Booked ${formatDuration(total)} to ${name}.`);
+        this.toasts.success(`Booked ${formatDuration(total)} to ${name}.`, {
+          label: 'Undo',
+          run: () => void this.unbook(entries.map((e) => e.id)),
+        });
       },
       () => this.stop(),
     );
   }
 
   protected discard(): Promise<void> {
+    const refocus = this.keepFocus();
     return this.act(
       async () => {
         await this.timer.discard();
+        refocus();
         this.toasts.show('Timer discarded.');
       },
       () => this.discard(),
@@ -291,6 +313,36 @@ export class TimerDockComponent {
   protected clear(): void {
     this.message.set(null);
     this.retry.set(null);
+  }
+
+  /** Undo of a stop: removes the entries it booked (the timer itself stays stopped). */
+  private async unbook(ids: readonly string[]): Promise<void> {
+    try {
+      for (const id of ids) await this.entries.remove(id);
+      this.announcer.say('Booking undone.');
+    } catch (error) {
+      this.toasts.error(error);
+    }
+  }
+
+  /**
+   * Start and stop swap the dock's controls, so the focused button disappears. When focus was in
+   * the dock, the returned callback moves it to the new main action instead of letting it drop
+   * to <body>.
+   */
+  private keepFocus(): () => void {
+    const host = this.host.nativeElement;
+    const active = host.ownerDocument.activeElement;
+    if (!active || !host.contains(active)) return () => undefined;
+    return () =>
+      afterNextRender(
+        () => {
+          const now = host.ownerDocument.activeElement;
+          if (now && now !== host.ownerDocument.body && host.contains(now)) return;
+          host.querySelector<HTMLElement>('.dock .actions .lg')?.focus();
+        },
+        { injector: this.injector },
+      );
   }
 
   private projectName(id: string): string {

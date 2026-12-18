@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { toApiError } from '../../core/api/api-error';
 import { AuthService } from '../../core/auth/auth.service';
-import { applyServerErrors, serverError } from '../../shared/form-errors';
+import { applyServerErrors, focusFirstInvalid, serverError } from '../../shared/form-errors';
 import { IconComponent } from '../../shared/ui/icon.component';
 import { AuthBrandComponent } from './auth-brand.component';
 
@@ -102,7 +102,12 @@ type Field = 'displayName' | 'email' | 'password';
               }}</span>
             }
           </div>
-          <button class="st-btn primary lg" type="submit" [disabled]="busy()">
+          <button
+            class="st-btn primary lg"
+            type="submit"
+            [attr.aria-disabled]="busy() || null"
+            [attr.aria-busy]="busy() || null"
+          >
             {{ busy() ? 'Creating…' : 'Create account' }}
           </button>
           <p class="help">
@@ -116,6 +121,7 @@ type Field = 'displayName' | 'email' | 'password';
 export class RegisterPage {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly fb = inject(FormBuilder).nonNullable;
 
   protected readonly busy = signal(false);
@@ -141,9 +147,12 @@ export class RegisterPage {
   }
 
   protected async submit(): Promise<void> {
+    // The button stays focusable while busy (aria-disabled), so guard against a second submit.
+    if (this.busy()) return;
     this.formError.set(null);
     if (this.form.invalid) {
       this.form.markAllAsTouched();
+      focusFirstInvalid(this.form, this.host.nativeElement);
       return;
     }
     this.busy.set(true);

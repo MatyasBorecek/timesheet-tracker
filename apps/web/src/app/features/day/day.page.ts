@@ -290,6 +290,7 @@ export class DayPage {
 
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
   private readonly cursorEl = viewChild<ElementRef<HTMLElement>>('cursorEl');
+  private readonly gridBody = viewChild<ElementRef<HTMLElement>>('body');
 
   constructor() {
     effect(() => {
@@ -380,7 +381,19 @@ export class DayPage {
   }
 
   protected closeEditor(): void {
+    const id = this.editingId();
     this.editingId.set(null);
+    // The editor held focus: give it back to the entry, or to the grid when the entry is gone.
+    afterNextRender(() => this.focusEntryOrGrid(id), { injector: this.injector });
+  }
+
+  private focusEntryOrGrid(id: string | null): void {
+    const body = this.gridBody()?.nativeElement;
+    if (!body) return;
+    const entry = Array.from(body.querySelectorAll<HTMLElement>('[data-entry-id]')).find(
+      (el) => el.dataset['entryId'] === id,
+    );
+    (entry ?? body).focus();
   }
 
   // --- brush ------------------------------------------------------------------------------
@@ -744,8 +757,14 @@ export class DayPage {
   protected async removeEntry(entry: TimeEntry, event?: Event): Promise<void> {
     event?.preventDefault();
     if (this.isPending(entry)) return;
+    // Deleting from the entry's own button removes the focused element: park the cursor there.
+    const focused = !!event;
     try {
       await this.entries.remove(entry.id);
+      if (focused) {
+        this.cursor.set(entryToRange(entry).start);
+        afterNextRender(() => this.focusEntryOrGrid(null), { injector: this.injector });
+      }
       this.toast.warn(`Deleted ${this.projectName(entry.projectId)} ${this.timeSpan(entry)}`, {
         label: 'Undo',
         run: () => void this.attempt(() => this.entries.create(toCreate(entry))),

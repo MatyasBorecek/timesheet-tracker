@@ -8,7 +8,7 @@
             · Today
           }
         </p>
-        <h1 class="h1">{{ title() }}</h1>
+        <h1 class="h1 display">{{ title() }}</h1>
       </div>
       <nav class="daynav" aria-label="Day navigation">
         <a class="st-btn icon ghost" [routerLink]="['/day', prev()]" aria-label="Previous day">
@@ -136,7 +136,7 @@
             <div
               #body
               class="gbody column"
-              role="group"
+              role="application"
               tabindex="0"
               aria-label="Day grid, 15-minute slots. Arrow keys move, Enter starts and ends a selection, 1 to 9 pick a project, 0 toggles the eraser."
               aria-describedby="grid-status"
@@ -173,6 +173,7 @@
                 <button
                   type="button"
                   class="ent entry"
+                  [attr.data-entry-id]="entry.id"
                   [class.pending]="isPending(entry)"
                   [class.sel-on]="editing()?.id === entry.id"
                   [class.fresh]="freshId() === entry.id"

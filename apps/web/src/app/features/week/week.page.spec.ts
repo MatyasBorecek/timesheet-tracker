@@ -113,11 +113,13 @@ describe('WeekPage', () => {
 
     const dayLinks = Array.from(root.querySelectorAll('section[aria-labelledby="by-day"] li a'));
     expect(dayLinks.map((a) => a.getAttribute('href'))).toEqual(dates.map((d) => `/day/${d}`));
-    // The date part follows the browser locale; only the duration suffix is fixed.
+    expect(dayLinks[0]?.getAttribute('aria-label')).toBe(
+      'Monday, 9 March 2026: 8 h (Alpha 8 h). Open day.',
+    );
     expect(dayLinks.map((a) => a.getAttribute('aria-label')?.replace(/^.*: /, ''))).toEqual([
-      '8 h. Open day.',
-      '8 h. Open day.',
-      '4 h. Open day.',
+      '8 h (Alpha 8 h). Open day.',
+      '8 h (Alpha 8 h). Open day.',
+      '4 h (Alpha 4 h). Open day.',
       'nothing booked. Open day.',
       'nothing booked. Open day.',
       'nothing booked. Open day.',
@@ -125,6 +127,8 @@ describe('WeekPage', () => {
     ]);
     const bars = Array.from(root.querySelectorAll('section[aria-labelledby="by-day"] .col .val'));
     expect(bars.map((e) => e.textContent?.trim())).toEqual(['8:00', '8:00', '4:00']);
+    // Bar tooltips carry the same text as the accessible name, minus the action.
+    expect(dayLinks[2]?.getAttribute('title')).toBe('Wednesday, 11 March 2026: 4 h (Alpha 4 h)');
     expect(root.querySelector('.col.today')?.getAttribute('href')).toBe('/day/2026-03-11');
     expect(root.querySelectorAll('.col.future')).toHaveLength(4);
 

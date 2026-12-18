@@ -66,7 +66,10 @@ export function monthRange(iso: string): { from: string; to: string } {
   };
 }
 
-export function formatDateLong(iso: string, locale?: string): string {
+/** The UI is English, so dates are too, whatever the browser locale is. */
+export const DATE_LOCALE = 'en-GB';
+
+export function formatDateLong(iso: string, locale = DATE_LOCALE): string {
   const date = parseIsoDate(iso);
   return date
     ? date.toLocaleDateString(locale, {
@@ -78,7 +81,7 @@ export function formatDateLong(iso: string, locale?: string): string {
     : iso;
 }
 
-export function formatDateShort(iso: string, locale?: string): string {
+export function formatDateShort(iso: string, locale = DATE_LOCALE): string {
   const date = parseIsoDate(iso);
   return date
     ? date.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'numeric' })
@@ -130,7 +133,7 @@ export function isoWeekNumber(iso: string): number {
 export function weekdayName(
   iso: string,
   style: 'long' | 'short' = 'long',
-  locale = 'en-GB',
+  locale = DATE_LOCALE,
 ): string {
   const date = parseIsoDate(iso);
   return date ? date.toLocaleDateString(locale, { weekday: style }) : iso;

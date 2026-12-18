@@ -165,6 +165,15 @@ describe('ShellComponent', () => {
       expect(chip().getAttribute('role')).toBe('status');
     });
 
+    it('focuses the page heading when it opens after sign-in, not on a cold load', async () => {
+      expect(document.activeElement).not.toBe(q('main .h1'));
+      fixture.destroy();
+      fixture = TestBed.createComponent(ShellComponent);
+      root = fixture.nativeElement as HTMLElement;
+      await navigate('/week/2026-12-14'); // the shell's first navigation, but not the app's
+      expect(document.activeElement).toBe(q('main .h1'));
+    });
+
     it('focuses the page heading and announces the page after navigation', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {

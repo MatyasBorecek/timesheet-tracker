@@ -94,7 +94,7 @@ describe('DayPage', () => {
     await settle();
   }
 
-  const grid = (): HTMLElement => root.querySelector<HTMLElement>('[role="group"].column')!;
+  const grid = (): HTMLElement => root.querySelector<HTMLElement>('[role="application"].column')!;
   const entryButtons = (): HTMLButtonElement[] =>
     Array.from(root.querySelectorAll<HTMLButtonElement>('button.entry'));
   const total = (): string =>
@@ -665,6 +665,26 @@ describe('DayPage', () => {
       expect(root.querySelector('app-entry-editor')).toBeNull();
     });
 
+    it('moves focus into the editor and back to the entry when it closes', async () => {
+      await open(DAY, [entry('a', 540, 60)]);
+      document.body.appendChild(root);
+      try {
+        entryButtons()[0].focus();
+        entryButtons()[0].click();
+        await settle();
+        expect(document.activeElement?.id).toBe('ed-project');
+
+        const cancel = Array.from(
+          root.querySelectorAll<HTMLButtonElement>('app-entry-editor button'),
+        ).find((b) => b.textContent?.trim() === 'Cancel')!;
+        cancel.click();
+        await settle();
+        expect(document.activeElement).toBe(entryButtons()[0]);
+      } finally {
+        root.remove();
+      }
+    });
+
     it('does not open the editor for a pending (tmp-) entry', async () => {
       await open(DAY, []);
       press(grid(), 'Enter');
@@ -741,6 +761,24 @@ describe('DayPage', () => {
       await settle();
       expect(entryButtons()).toHaveLength(1);
       expect(total()).toBe('0:30 h');
+    });
+
+    it('puts focus and the cursor on the grid where a deleted entry was', async () => {
+      await open(DAY, [entry('a', 540, 60)]);
+      document.body.appendChild(root);
+      try {
+        entryButtons()[0].focus();
+        press(entryButtons()[0], 'Delete');
+        expectReq('DELETE', '/api/v1/entries/a').flush(null, {
+          status: 204,
+          statusText: 'No Content',
+        });
+        await settle();
+        expect(document.activeElement).toBe(grid());
+        expect(root.querySelector('p[role="status"]')?.textContent?.trim()).toBe('09:00, free');
+      } finally {
+        root.remove();
+      }
     });
 
     it('shows the failure when removing is rejected by the server', async () => {

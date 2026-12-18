@@ -98,6 +98,18 @@ describe('LoginPage', () => {
     expect(root.querySelector('#email-err')?.textContent).toBe('Enter your email.');
   });
 
+  it('moves focus to the first invalid field on a failed submit', async () => {
+    document.body.appendChild(root);
+    try {
+      fill('ada@example.com', '');
+      submitButton().click();
+      await settle();
+      expect(document.activeElement).toBe(input('password'));
+    } finally {
+      root.remove();
+    }
+  });
+
   it('does not send a request and shows field errors when the form is empty', async () => {
     submitButton().click();
     await settle();
@@ -154,8 +166,12 @@ describe('LoginPage', () => {
     const req = loginRequest();
     expect(req.request.body).toEqual({ email: 'ada@example.com', password: 'correct horse' });
     fixture.detectChanges();
-    expect(submitButton().disabled).toBe(true);
+    // aria-disabled keeps the button focusable while busy; a second click sends nothing.
+    expect(submitButton().getAttribute('aria-disabled')).toBe('true');
+    expect(submitButton().getAttribute('aria-busy')).toBe('true');
     expect(submitButton().textContent).toContain('Signing in');
+    submitButton().click();
+    http.expectNone('/api/v1/auth/login');
 
     req.flush(authResponse);
     await vi.waitFor(() => expect(navigateByUrl).toHaveBeenCalledWith('/'));

@@ -233,6 +233,41 @@ describe('TimerDockComponent', () => {
       expect(project$().value).toBe('p1');
     });
 
+    it('undoes a stop from the toast by deleting the booked entries', async () => {
+      await open(running());
+      button('Stop').click();
+      expectReq('POST', '/api/v1/timer/stop').flush({
+        timer: { running: false },
+        entries: [entry('e1', 600), entry('e2', 630)],
+      });
+      await vi.waitFor(() => expect(lastToast()?.action?.label).toBe('Undo'));
+
+      const service = TestBed.inject(ToastService);
+      service.act(lastToast()!.id);
+      await vi.waitFor(() => expectReq('DELETE', '/api/v1/entries/e1').flush(null));
+      await vi.waitFor(() => expectReq('DELETE', '/api/v1/entries/e2').flush(null));
+      await vi.waitFor(() => expect(TestBed.inject(EntriesStore).entries()).toEqual([]));
+    });
+
+    it('keeps focus in the dock: Stop hands it to Start', async () => {
+      await open(running());
+      document.body.appendChild(root);
+      try {
+        button('Stop').focus();
+        button('Stop').click();
+        expectReq('POST', '/api/v1/timer/stop').flush({
+          timer: { running: false },
+          entries: [entry('e1', 600)],
+        });
+        await vi.waitFor(() => {
+          fixture.detectChanges();
+          expect(document.activeElement).toBe(button('Start'));
+        });
+      } finally {
+        root.remove();
+      }
+    });
+
     it('reports a single short entry in minutes', async () => {
       await open(running());
       button('Stop').click();

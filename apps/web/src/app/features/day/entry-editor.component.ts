@@ -1,6 +1,9 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -149,6 +152,8 @@ export class EntryEditorComponent {
   private readonly entries = inject(EntriesStore);
   private readonly projects = inject(ProjectsStore);
   private readonly fb = inject(FormBuilder).nonNullable;
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   readonly entry = input.required<TimeEntry>();
   readonly closed = output<void>();
@@ -185,6 +190,7 @@ export class EntryEditorComponent {
           this.syncPristine(entry);
           return;
         }
+        const isNew = entry.id !== shownId;
         shownId = entry.id;
         this.form.reset({
           projectId: entry.projectId,
@@ -194,8 +200,19 @@ export class EntryEditorComponent {
         });
         this.formError.set(null);
         this.timeError.set(null);
+        if (isNew) afterNextRender(() => this.reveal(), { injector: this.injector });
       });
     });
+  }
+
+  /**
+   * A newly shown entry: bring the editor into view (on phones it sits below the grid) and move
+   * focus to its first field, so keyboard and screen-reader users land in it.
+   */
+  private reveal(): void {
+    const first = this.host.nativeElement.querySelector<HTMLElement>('#ed-project');
+    first?.scrollIntoView?.({ block: 'nearest' });
+    first?.focus({ preventScroll: true });
   }
 
   /** Same entry changed elsewhere while the user is typing: take over the untouched fields. */

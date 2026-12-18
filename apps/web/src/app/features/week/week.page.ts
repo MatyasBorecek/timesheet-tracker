@@ -48,6 +48,7 @@ interface DayColumn {
   readonly future: boolean;
   readonly value: number;
   readonly index: number;
+  readonly tip: string;
   readonly segments: readonly { readonly projectId: string; readonly minutes: number }[];
 }
 
@@ -125,9 +126,7 @@ export class WeekPage {
   protected readonly ringOffset = computed(() => RING_C * (1 - Math.min(1, this.percent())));
   /** Second lap: how far beyond the target the week went (0..1). */
   protected readonly lap = computed(() => Math.max(0, Math.min(1, this.percent() - 1)));
-  protected readonly totalHours = computed(() =>
-    Math.floor((this.summary()?.totalMinutes ?? 0) / 60),
-  );
+  protected readonly totalHours = computed(() => formatMinutes(this.summary()?.totalMinutes ?? 0));
   protected readonly ringLabel = computed(() => {
     const s = this.summary();
     return s ? `${formatDuration(s.totalMinutes)} of ${formatDuration(s.targetMinutes)}` : '';
@@ -148,9 +147,8 @@ export class WeekPage {
     return (this.summary()?.days ?? []).map((day, index) => ({
       date: day.date,
       index,
-      label: `${formatDateLong(day.date)}: ${
-        day.totalMinutes ? formatDuration(day.totalMinutes) : 'nothing booked'
-      }. Open day.`,
+      label: `${this.dayText(day)}. Open day.`,
+      tip: this.dayText(day),
       axis: `${weekdayName(day.date, 'short')} ${dayOfMonth(day.date)}`,
       total: formatMinutes(day.totalMinutes),
       isToday: day.date === today,
@@ -159,6 +157,16 @@ export class WeekPage {
       segments: [...day.byProject].reverse(),
     }));
   });
+
+  /** `Friday 18 December 2026: 2 h 45 (Atlas 1 h 30, Orion 1 h 15)` — label and tooltip of a bar. */
+  private dayText(day: DaySummary): string {
+    if (!day.totalMinutes) return `${formatDateLong(day.date)}: nothing booked`;
+    const parts = day.byProject.map(
+      (p) =>
+        `${this.projects.get(p.projectId)?.name ?? 'Unknown project'} ${formatDuration(p.minutes)}`,
+    );
+    return `${formatDateLong(day.date)}: ${formatDuration(day.totalMinutes)} (${parts.join(', ')})`;
+  }
 
   protected readonly rows = computed<ProjectRow[]>(() => {
     const s = this.summary();

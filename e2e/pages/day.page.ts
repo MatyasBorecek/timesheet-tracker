@@ -11,7 +11,7 @@ export class DayPage {
   private cursor = 32;
 
   constructor(private readonly page: Page) {
-    this.grid = page.getByRole('group', { name: /^Day grid/ });
+    this.grid = page.getByRole('application', { name: /^Day grid/ });
     this.total = page.getByTestId('day-total');
     this.paintProject = page.getByLabel('Paint with');
     this.editor = page.getByRole('form', { name: 'Edit entry' });

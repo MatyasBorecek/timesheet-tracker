@@ -1,0 +1,61 @@
+# Stint — local stack: API (Dart AOT + SQLite on a volume) behind an nginx that also serves the SPA.
+#   docker compose up --build        → http://localhost:8080
+# Configuration (all optional, see .env.example):
+#   STINT_WEB_PORT      host port of the web entry point (default 8080)
+#   STINT_ENV           dev | prod (default dev)
+#   STINT_JWT_SECRET    ≥ 32 random chars; REQUIRED when STINT_ENV=prod (the API refuses the dev default)
+#   STINT_COOKIE_SECURE true|false (default: true in prod, false otherwise)
+
+name: stint
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      STINT_ENV: ${STINT_ENV:-dev}
+      # The fallback is the well-known dev secret: fine for local dev, rejected by the API in prod.
+      STINT_JWT_SECRET: ${STINT_JWT_SECRET:-dev-only-insecure-secret-change-me-0123456789}
+      STINT_COOKIE_SECURE: ${STINT_COOKIE_SECURE:-}
+      STINT_LOG_LEVEL: ${STINT_LOG_LEVEL:-INFO}
+      STINT_DB_PATH: /data/stint.db
+    volumes:
+      - stint-data:/data
+    expose:
+      - "8080"
+    healthcheck:
+      # The slim runtime image has no curl/wget; speak HTTP over bash's /dev/tcp.
+      test:
+        - CMD
+        - bash
+        - -c
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080 \
+          && printf 'GET /api/v1/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 \
+          && head -n1 <&3 | grep -q ' 200 '
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: apps/web
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${STINT_WEB_PORT:-8080}:8080"
+    healthcheck:
+      # Goes through the proxy to the API, so "healthy" means the whole chain works.
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  stint-data:

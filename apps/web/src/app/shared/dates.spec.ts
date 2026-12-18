@@ -1,10 +1,13 @@
 import {
   addDays,
+  dayOfMonth,
   daysBetween,
   formatClock,
+  formatDuration,
   formatMinutes,
   isIsoDate,
   isMonday,
+  isoWeekNumber,
   minuteToTime,
   mondayOf,
   monthRange,
@@ -12,6 +15,7 @@ import {
   timeToMinute,
   toIsoDate,
   todayIso,
+  weekdayName,
 } from './dates';
 
 describe('parseIsoDate / isIsoDate', () => {
@@ -207,5 +211,45 @@ describe('timeToMinute', () => {
     for (let m = 0; m <= 1440; m += 15) {
       expect(timeToMinute(minuteToTime(m))).toBe(m);
     }
+  });
+});
+
+describe('formatDuration', () => {
+  it.each([
+    [0, '0 min'],
+    [15, '15 min'],
+    [45, '45 min'],
+    [60, '1 h'],
+    [75, '1 h 15'],
+    [125, '2 h 05'],
+    [480, '8 h'],
+    [-5, '0 min'],
+  ])('%i -> %s', (minutes, expected) => {
+    expect(formatDuration(minutes)).toBe(expected);
+  });
+});
+
+describe('isoWeekNumber', () => {
+  it.each([
+    ['2025-12-18', 51],
+    ['2025-12-29', 1],
+    ['2026-01-01', 1],
+    ['2021-01-03', 53],
+    ['2021-01-04', 1],
+    ['2024-06-15', 24],
+  ])('%s -> week %i', (iso, expected) => {
+    expect(isoWeekNumber(iso)).toBe(expected);
+  });
+});
+
+describe('weekdayName / dayOfMonth', () => {
+  it('names the weekday in English', () => {
+    expect(weekdayName('2025-12-18')).toBe('Thursday');
+    expect(weekdayName('2025-12-18', 'short')).toBe('Thu');
+  });
+
+  it('returns the day of month', () => {
+    expect(dayOfMonth('2025-12-08')).toBe(8);
+    expect(dayOfMonth('nope')).toBe(0);
   });
 });

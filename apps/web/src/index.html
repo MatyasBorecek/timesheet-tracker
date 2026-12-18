@@ -1,11 +1,30 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <title>Stint</title>
     <base href="/" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
     <link rel="icon" type="image/x-icon" href="favicon.ico" />
+    <script>
+      // Resolve the theme before first paint so there is no flash. Kept in step with ThemeService.
+      (function () {
+        var t = 'dark';
+        try {
+          t = localStorage.getItem('stint.theme') || 'dark';
+        } catch (e) {}
+        if (t !== 'auto' && t !== 'light' && t !== 'dark') t = 'dark';
+        var r =
+          t === 'auto'
+            ? matchMedia('(prefers-color-scheme: light)').matches
+              ? 'light'
+              : 'dark'
+            : t;
+        document.documentElement.setAttribute('data-theme', r);
+        document.documentElement.setAttribute('data-theme-pref', t);
+      })();
+    </script>
   </head>
   <body>
     <app-root></app-root>

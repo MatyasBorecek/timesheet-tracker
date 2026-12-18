@@ -109,3 +109,34 @@ export function timeToMinute(value: string): number | null {
   const minute = Number(match[1]) * 60 + Number(match[2]);
   return Number(match[2]) < 60 && minute <= 1440 ? minute : null;
 }
+
+/** `75` → `1 h 15`, `45` → `45 min`, `120` → `2 h` (the design system's duration format). */
+export function formatDuration(minutes: number): string {
+  const total = Math.max(0, Math.round(minutes));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${pad(m)}`;
+}
+
+/** ISO-8601 week number (weeks start Monday; week 1 holds the first Thursday). */
+export function isoWeekNumber(iso: string): number {
+  const thursday = addDays(mondayOf(iso), 3);
+  const week1Monday = mondayOf(`${thursday.slice(0, 4)}-01-04`);
+  return 1 + Math.floor(daysBetween(week1Monday, mondayOf(iso)) / 7);
+}
+
+/** Weekday name (`Thursday`, or `Thu` with `short`). */
+export function weekdayName(
+  iso: string,
+  style: 'long' | 'short' = 'long',
+  locale = 'en-GB',
+): string {
+  const date = parseIsoDate(iso);
+  return date ? date.toLocaleDateString(locale, { weekday: style }) : iso;
+}
+
+/** Day of month as a number (`2025-12-18` → 18). */
+export function dayOfMonth(iso: string): number {
+  return parseIsoDate(iso)?.getDate() ?? 0;
+}

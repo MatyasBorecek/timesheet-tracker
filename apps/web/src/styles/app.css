@@ -1,0 +1,109 @@
+/* App-specific glue on top of components.css (the prototype port). */
+app-root {
+  display: block;
+  min-height: 100dvh;
+}
+.ico {
+  display: inline-flex;
+  flex: none;
+}
+.ico svg {
+  display: block;
+}
+
+/* Timer dock: inline error above the bar, inline project picker while running. */
+.dockwrap {
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.dock-msg {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 880px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  background: var(--st-bg-2);
+  border: 1px solid var(--st-danger);
+  border-radius: var(--st-radius-md);
+  box-shadow: var(--st-shadow-2);
+}
+.dock-msg > span {
+  flex: 1;
+  min-width: 0;
+}
+.dock-msg .st-btn {
+  color: var(--st-text-1);
+}
+.dock .who .l1 .proj-edit {
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  background: none;
+  border: 0;
+  border-bottom: 1px dashed var(--st-line-3);
+  border-radius: 0;
+  color: var(--st-text-1);
+  font: inherit;
+  padding: 0 2px;
+  min-height: 24px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.dock .who .l1 .proj-edit option {
+  background: var(--st-bg-3);
+  color: var(--st-text-1);
+}
+.dock .who .l1 .proj-edit:focus-visible,
+.dock .who .l2 .note-edit:focus-visible {
+  outline: 2px solid var(--st-focus, var(--st-accent-text));
+  outline-offset: 2px;
+}
+
+/* Shell */
+.menu .menu-mail {
+  padding: 0 10px 4px;
+  overflow-wrap: anywhere;
+}
+.help-keys {
+  display: grid;
+  gap: 20px;
+}
+.help-keys .kv > span:last-child {
+  display: inline-flex;
+  gap: 4px;
+  flex: none;
+}
+a.st-btn {
+  text-decoration: none;
+}
+@media (max-width: 639px) {
+  .hide-sm {
+    display: none;
+  }
+}
+
+.topbar .who {
+  font: 500 13px var(--st-font-sans);
+  color: var(--st-text-2);
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Visually hidden, still read by assistive technology. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

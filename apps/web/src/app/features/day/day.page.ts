@@ -259,16 +259,17 @@ export class DayPage {
     const nowMinute = this.nowMinute();
     if (!state.running || !state.startedAt || nowMinute === null) return null;
     const started = new Date(Date.parse(state.startedAt));
-    const startMinute =
-      todayIso(started.getTime()) === this.validDate()
-        ? started.getHours() * 60 + started.getMinutes()
-        : 0;
+    const startedToday = todayIso(started.getTime()) === this.validDate();
+    const startedAt = started.getHours() * 60 + started.getMinutes();
+    const startMinute = startedToday ? startedAt : 0;
     const s = slotToMinute(minuteToSlot(startMinute));
     return {
       s,
       d: Math.max(15, nowMinute - s),
       vars: this.colorVars(state.projectId ?? null),
-      label: `Running since ${minuteToTime(startMinute)}`,
+      label: startedToday
+        ? `Running since ${minuteToTime(startedAt)}`
+        : `Running since ${todayIso(started.getTime())} ${minuteToTime(startedAt)}`,
     };
   });
 
@@ -374,6 +375,7 @@ export class DayPage {
 
   protected openEditor(entry: TimeEntry): void {
     if (this.isPending(entry)) return; // temp id: nothing to patch until the server confirms
+    if (this.tool() === 'erase') return; // erase mode: clicks erase, they do not edit
     this.editingId.set(entry.id);
   }
 
@@ -462,7 +464,14 @@ export class DayPage {
     return this.paint.active() ? this.paint : null;
   }
 
-  /** Esc anywhere, pointer cancel or blur: drop the selection and any drag in progress. */
+  /** Focus left the grid (not just moved to an entry inside it): drop any gesture. */
+  protected onGridFocusOut(event: FocusEvent, body: HTMLElement): void {
+    const next = event.relatedTarget;
+    if (next instanceof Node && body.contains(next)) return;
+    this.cancelAll();
+  }
+
+  /** Esc anywhere, pointer cancel or focus leaving the grid: drop the selection and any drag. */
   cancelAll(): void {
     this.paint.cancel();
     this.eraser.cancel();
@@ -783,6 +792,8 @@ export class DayPage {
       });
     } catch (error) {
       this.toast.error(error);
+      // Best effort: put back what already went through so a partial erase loses nothing.
+      await this.undoAll(undo);
     }
   }
 

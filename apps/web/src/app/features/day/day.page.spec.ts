@@ -530,6 +530,120 @@ describe('DayPage', () => {
     });
   });
 
+  describe('moving, rescheduling and erasing', () => {
+    const conflict = {
+      type: 'about:blank',
+      title: 'Conflict',
+      status: 409,
+      code: 'ENTRY_OVERLAP',
+      detail: 'Overlaps another entry.',
+    };
+
+    beforeEach(async () => {
+      await loadProjects(project('p1', 'Alpha'));
+    });
+
+    function pointer(target: Element, type: string, clientY: number): void {
+      const event = new MouseEvent(type, { clientY, button: 0, bubbles: true });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      target.dispatchEvent(event);
+    }
+
+    it('drags an entry to a new start even when the grid had keyboard focus', async () => {
+      await open(DAY, [entry('a', 540, 30)]); // 09:00-09:30
+      const column = grid();
+      column.getBoundingClientRect = () => new DOMRect(0, 100, 200, 960);
+      column.focus();
+
+      pointer(entryButtons()[0], 'pointerdown', 100 + 36 * 10 + 5);
+      // The browser moves focus from the grid to the pressed entry button.
+      entryButtons()[0].focus();
+      pointer(column, 'pointermove', 100 + 40 * 10 + 5); // four slots down -> 10:00
+      pointer(column, 'pointerup', 100 + 40 * 10 + 5);
+
+      const req = expectReq('PATCH', '/api/v1/entries/a');
+      expect(req.request.body).toEqual({ startMinute: 600, durationMinutes: 30 });
+      req.flush(entry('a', 600, 30));
+      await settle();
+      expect(entryButtons()[0].style.getPropertyValue('--s')).toBe('600');
+    });
+
+    it('drops a drag when focus leaves the grid', async () => {
+      await open(DAY, [entry('a', 540, 30)]);
+      const column = grid();
+      column.getBoundingClientRect = () => new DOMRect(0, 100, 200, 960);
+      column.focus();
+
+      pointer(entryButtons()[0].querySelector('.hd.b')!, 'pointerdown', 100 + 37 * 10 + 5);
+      column.blur(); // focus goes outside the grid
+      pointer(column, 'pointermove', 100 + 39 * 10 + 5);
+      pointer(column, 'pointerup', 100 + 39 * 10 + 5);
+
+      http.expectNone((r) => r.method === 'PATCH');
+      expect(entryButtons()[0].style.getPropertyValue('--d')).toBe('30');
+    });
+
+    it('rolls a rejected move back to the original slot', async () => {
+      await open(DAY, [entry('a', 480, 30)]);
+      press(grid(), 'ArrowDown', { altKey: true });
+      fixture.detectChanges();
+      expectReq('PATCH', '/api/v1/entries/a').flush(conflict, {
+        status: 409,
+        statusText: 'Conflict',
+      });
+      await settle();
+
+      expect(toasts().at(-1)).toContain('Overlaps another entry.');
+      expect(entryButtons()[0].style.getPropertyValue('--s')).toBe('480');
+    });
+
+    it('puts erased entries back when a later erase step fails', async () => {
+      // 08:00-08:30 is removed, then trimming 08:45-09:30 is rejected.
+      await open(DAY, [entry('a', 480, 30, { note: 'kept' }), entry('b', 525, 45)]);
+      press(grid(), '0');
+      press(grid(), 'Enter');
+      for (let i = 0; i < 3; i++) press(grid(), 'ArrowDown');
+      press(grid(), 'Enter');
+
+      expectReq('DELETE', '/api/v1/entries/a').flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await settle();
+      expectReq('PATCH', '/api/v1/entries/b').flush(conflict, {
+        status: 409,
+        statusText: 'Conflict',
+      });
+      await settle();
+
+      const restore = expectReq('POST', '/api/v1/entries');
+      expect(restore.request.body).toMatchObject({
+        projectId: 'p1',
+        startMinute: 480,
+        durationMinutes: 30,
+        note: 'kept',
+      });
+      restore.flush(entry('a2', 480, 30, { note: 'kept' }), {
+        status: 201,
+        statusText: 'Created',
+      });
+      await settle();
+
+      expect(toasts()).toContain('Overlaps another entry.');
+      expect(toasts().some((t) => t.startsWith('Erased'))).toBe(false);
+      expect(entryButtons()).toHaveLength(2);
+    });
+
+    it('does not open the editor when an entry is clicked with the eraser', async () => {
+      await open(DAY, [entry('a', 540, 30)]);
+      press(grid(), '0');
+      fixture.detectChanges();
+      entryButtons()[0].click();
+      fixture.detectChanges();
+      expect(root.querySelector('app-entry-editor')).toBeNull();
+    });
+  });
+
   describe('editing and removing', () => {
     beforeEach(async () => {
       await loadProjects(project('p1', 'Alpha'));

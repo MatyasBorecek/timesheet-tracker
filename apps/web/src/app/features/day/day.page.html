@@ -149,12 +149,13 @@
               (pointercancel)="cancelAll()"
               (pointerleave)="hoverSlot.set(null)"
               (keydown)="onKeydown($event)"
-              (blur)="cancelAll()"
+              (focusout)="onGridFocusOut($event, body)"
             >
               <div class="off" style="top: 0; height: 25%" aria-hidden="true"></div>
               <div class="off" style="top: 91.6667%; height: 8.3333%" aria-hidden="true"></div>
 
-              @if (hoverSlot(); as slot) {
+              @if (hoverSlot() !== null) {
+                @let slot = hoverSlot()!;
                 @if (!selection()) {
                   <div class="hov on" aria-hidden="true" [style.top.%]="(slot / slotCount) * 100">
                     <b>{{ time(slot * 15) }}</b>
@@ -238,7 +239,8 @@
                 [style.top.%]="(cursor() / slotCount) * 100"
               ></div>
 
-              @if (nowMinute(); as m) {
+              @if (nowMinute() !== null) {
+                @let m = nowMinute()!;
                 <div class="now" aria-hidden="true" [style.--m]="m">
                   <b>{{ time(m) }}</b>
                 </div>

@@ -246,6 +246,16 @@ describe('ProjectsPage', () => {
       expect(swatches()[0].tabIndex).toBe(-1);
     });
 
+    it('moves the default to a free colour when the projects arrive after the page', async () => {
+      render();
+      await settle();
+      const loading = TestBed.inject(ProjectsStore).load();
+      req('GET', '/api/v1/projects').flush([project('1', 'Alpha', { color: PROJECT_PALETTE[0] })]);
+      await loading;
+      await settle();
+      expect(root.querySelector<HTMLInputElement>('#p-hex')!.value).toBe(PROJECT_PALETTE[1]);
+    });
+
     it('offers 12 named swatches as a radio group', async () => {
       await open();
       expect(root.querySelector('.swatches')?.getAttribute('role')).toBe('radiogroup');

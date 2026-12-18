@@ -181,7 +181,10 @@ export class EntryEditorComponent {
     effect(() => {
       const entry = this.entry();
       untracked(() => {
-        if (entry.id === shownId && this.form.dirty) return;
+        if (entry.id === shownId && this.form.dirty) {
+          this.syncPristine(entry);
+          return;
+        }
         shownId = entry.id;
         this.form.reset({
           projectId: entry.projectId,
@@ -193,6 +196,17 @@ export class EntryEditorComponent {
         this.timeError.set(null);
       });
     });
+  }
+
+  /** Same entry changed elsewhere while the user is typing: take over the untouched fields. */
+  private syncPristine(entry: TimeEntry): void {
+    const c = this.form.controls;
+    if (c.projectId.pristine) c.projectId.setValue(entry.projectId);
+    if (c.start.pristine && c.end.pristine) {
+      c.start.setValue(entry.startMinute);
+      c.end.setValue(entry.startMinute + entry.durationMinutes);
+    }
+    if (c.note.pristine) c.note.setValue(entry.note ?? '');
   }
 
   protected async save(): Promise<void> {

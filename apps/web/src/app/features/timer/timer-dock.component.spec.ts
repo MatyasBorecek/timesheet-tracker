@@ -334,6 +334,21 @@ describe('TimerDockComponent', () => {
         fixture.detectChanges();
         expect(message()?.textContent).toContain('Update failed');
       });
+      // The select shows the project the timer still runs on.
+      expect(project$().value).toBe('p1');
+    });
+  });
+
+  describe('archived pick', () => {
+    it('drops a chosen project that gets archived elsewhere', async () => {
+      await open();
+      await pickProject('p2');
+      expect(button('Start').disabled).toBe(false);
+
+      TestBed.inject(ProjectsStore).upsert(project('p2', 'Beta', true));
+      await settle();
+      expect(project$().value).toBe('');
+      expect(button('Start').disabled).toBe(true);
     });
   });
 

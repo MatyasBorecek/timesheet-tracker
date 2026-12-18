@@ -88,6 +88,8 @@ export class ShellComponent {
   protected readonly menuPos = signal({ top: 0, right: 0 });
   protected readonly helpOpen = signal(false);
   private chordAt = 0;
+  /** Today's ISO date, re-read every minute so nav links roll over at midnight. */
+  private readonly todayDate = signal('');
 
   private readonly url = toSignal(
     this.router.events.pipe(
@@ -181,7 +183,11 @@ export class ShellComponent {
   ];
 
   constructor() {
+    this.todayDate.set(todayIso(this.now()));
+    const tick = setInterval(() => this.todayDate.set(todayIso(this.now())), 60_000);
+    inject(DestroyRef).onDestroy(() => clearInterval(tick));
     let first = true;
+    let lastSection = this.section();
     this.router.events
       .pipe(
         filter((e): e is NavigationEnd => e instanceof NavigationEnd),
@@ -189,8 +195,21 @@ export class ShellComponent {
       )
       .subscribe(() => {
         this.menuOpen.set(false);
+        const section = this.section();
+        const sameSection = section === lastSection;
+        lastSection = section;
         if (first) {
           first = false;
+          return;
+        }
+        // `[` / `]` and date pickers only change the date: keep focus where the user is.
+        const active = this.doc.activeElement;
+        if (
+          sameSection &&
+          section !== '' &&
+          active &&
+          this.doc.getElementById('main')?.contains(active)
+        ) {
           return;
         }
         afterNextRender(() => this.focusPage(), { injector: this.injector });
@@ -198,7 +217,7 @@ export class ShellComponent {
   }
 
   protected today(): string {
-    return todayIso(this.now());
+    return this.todayDate();
   }
 
   protected skipToMain(event: Event): void {

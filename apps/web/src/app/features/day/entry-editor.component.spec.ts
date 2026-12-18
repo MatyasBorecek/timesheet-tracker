@@ -293,4 +293,18 @@ describe('EntryEditorComponent', () => {
 
     expect(selectedLabel('ed-end')).toBe('10:30');
   });
+
+  it('takes over untouched fields from a realtime change while the user types', async () => {
+    const note = root.querySelector<HTMLInputElement>('#ed-note')!;
+    note.value = 'typing';
+    note.dispatchEvent(new Event('input'));
+    fixture.componentRef.setInput('entry', { ...a, startMinute: 600, durationMinutes: 30 });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(note.value).toBe('typing');
+    expect(selectedLabel('ed-start')).toBe('10:00');
+    expect(selectedLabel('ed-end')).toBe('10:30');
+  });
 });

@@ -47,14 +47,14 @@ const STATE_CONFLICTS = ['TIMER_ALREADY_RUNNING', 'TIMER_NOT_RUNNING'] as const;
               <i [style]="runningColor()" aria-hidden="true"></i>
               <label class="sr" for="dock-project">Timer project</label>
               <select
+                #runProject
                 id="dock-project"
                 class="proj-edit"
-                [ngModel]="timer.state().projectId"
-                (ngModelChange)="changeProject($event)"
+                (change)="changeProject(runProject)"
                 [disabled]="timer.busy()"
               >
                 @for (project of projectChoices(); track project.id) {
-                  <option [value]="project.id">
+                  <option [value]="project.id" [selected]="project.id === timer.state().projectId">
                     {{ project.name }}{{ project.clientName ? ' · ' + project.clientName : '' }}
                   </option>
                 }
@@ -112,7 +112,8 @@ const STATE_CONFLICTS = ['TIMER_ALREADY_RUNNING', 'TIMER_NOT_RUNNING'] as const;
             <select
               id="dock-project"
               class="st-select"
-              [(ngModel)]="selectedProject"
+              [ngModel]="startProject()"
+              (ngModelChange)="selectedProject.set($event)"
               [disabled]="timer.busy()"
             >
               <option value="">Choose project…</option>
@@ -143,7 +144,7 @@ const STATE_CONFLICTS = ['TIMER_ALREADY_RUNNING', 'TIMER_NOT_RUNNING'] as const;
               class="st-btn live lg"
               type="button"
               (click)="start()"
-              [disabled]="timer.busy() || !selectedProject()"
+              [disabled]="timer.busy() || !startProject()"
             >
               <app-icon name="play" [size]="16" />Start
             </button>
@@ -165,6 +166,12 @@ export class TimerDockComponent {
   protected readonly retry = signal<(() => Promise<void>) | null>(null);
   /** The project used last, so `t` can restart without picking one again. */
   private readonly lastProject = signal('');
+
+  /** The picked project while it is still active (archiving it elsewhere clears the pick). */
+  protected readonly startProject = computed(() => {
+    const id = this.selectedProject();
+    return this.projects.active().some((p) => p.id === id) ? id : '';
+  });
 
   protected readonly clock = computed(() => formatClock(this.timer.elapsedSeconds()));
   protected readonly digits = computed(() => this.clock().split(''));
@@ -216,7 +223,7 @@ export class TimerDockComponent {
   }
 
   protected start(): Promise<void> {
-    const projectId = this.selectedProject();
+    const projectId = this.startProject();
     if (!projectId) return Promise.resolve();
     return this.act(
       async () => {
@@ -230,7 +237,7 @@ export class TimerDockComponent {
   }
 
   protected startFromNote(): void {
-    if (!this.timer.busy() && this.selectedProject()) void this.start();
+    if (!this.timer.busy() && this.startProject()) void this.start();
   }
 
   protected stop(): Promise<void> {
@@ -264,8 +271,10 @@ export class TimerDockComponent {
     );
   }
 
-  protected changeProject(projectId: string): Promise<void> {
-    return this.act(() => this.timer.update({ projectId }));
+  protected async changeProject(select: HTMLSelectElement): Promise<void> {
+    await this.act(() => this.timer.update({ projectId: select.value }));
+    // A failed change leaves the bound state as it was: show the running project again.
+    select.value = this.timer.state().projectId ?? '';
   }
 
   protected changeNote(event: Event): Promise<void> {

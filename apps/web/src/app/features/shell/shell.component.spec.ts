@@ -132,6 +132,25 @@ describe('ShellComponent', () => {
       expect(links).toEqual(['/day/2026-12-18', '/week/2026-12-14', '/projects', '/export']);
     });
 
+    it('rolls the Day and Week links over at midnight', async () => {
+      fixture.destroy();
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        fixture = TestBed.createComponent(ShellComponent);
+        root = fixture.nativeElement as HTMLElement;
+        await settle();
+        clock = new Date(2026, 11, 21, 0, 1).getTime(); // Monday 00:01
+        vi.advanceTimersByTime(60_000);
+        await settle();
+        const links = Array.from(rail().querySelectorAll<HTMLAnchorElement>('a.nav-i')).map((a) =>
+          a.getAttribute('href'),
+        );
+        expect(links.slice(0, 2)).toEqual(['/day/2026-12-21', '/week/2026-12-21']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('shows the connection state', async () => {
       const chip = () => q('[data-testid="connection"]')!;
       expect(chip().textContent?.trim()).toBe('Live');
@@ -275,6 +294,18 @@ describe('ShellComponent', () => {
       await navigate('/week/2026-12-14');
       await pressAndSettle('[');
       expect(router.url).toBe('/week/2026-12-07');
+    });
+
+    it('keeps focus inside the page when only the date changes', async () => {
+      const inPage = document.createElement('button');
+      q('main')!.appendChild(inPage);
+      inPage.focus();
+      press(']', inPage);
+      await settle();
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(router.url).toBe('/day/2026-12-19');
+      expect(document.activeElement).toBe(inPage);
+      inPage.remove();
     });
 
     it('jumps to today with . on the day and week views', async () => {

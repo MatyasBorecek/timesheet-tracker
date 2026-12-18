@@ -3,8 +3,10 @@ import {
   Component,
   ElementRef,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -90,6 +92,15 @@ export class ProjectsPage {
       name: name?.trim() || 'Project name',
       vars: projectColorVars(HEX.test(color ?? '') ? color : null),
     };
+  });
+
+  /** Projects arrive after the form is built: keep an untouched colour on a free one. */
+  private readonly syncFreeColor = effect(() => {
+    const color = this.freeColor();
+    untracked(() => {
+      const control = this.form.controls.color;
+      if (control.pristine && this.editingId() === null) control.setValue(color);
+    });
   });
 
   protected readonly visible = computed(() =>

@@ -158,7 +158,7 @@ export class WeekPage {
     }));
   });
 
-  /** `Friday 18 December 2026: 2 h 45 (Atlas 1 h 30, Orion 1 h 15)` — label and tooltip of a bar. */
+  /** `Friday, 18 December 2026: 2 h 45 (Atlas 1 h 30, Orion 1 h 15)` — label and tooltip of a bar. */
   private dayText(day: DaySummary): string {
     if (!day.totalMinutes) return `${formatDateLong(day.date)}: nothing booked`;
     const parts = day.byProject.map(

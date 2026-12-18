@@ -8,6 +8,7 @@ import { RealtimeService } from '../../core/realtime/realtime.service';
 import { EntriesStore } from '../../stores/entries.store';
 import { ProjectsStore } from '../../stores/projects.store';
 import { ToastService } from '../../shared/ui/toast.service';
+import { Announcer } from '../../shared/ui/announcer.service';
 import { TimerStore } from '../../stores/timer.store';
 import { TimerDockComponent } from './timer-dock.component';
 
@@ -247,6 +248,48 @@ describe('TimerDockComponent', () => {
       await vi.waitFor(() => expectReq('DELETE', '/api/v1/entries/e1').flush(null));
       await vi.waitFor(() => expectReq('DELETE', '/api/v1/entries/e2').flush(null));
       await vi.waitFor(() => expect(TestBed.inject(EntriesStore).entries()).toEqual([]));
+    });
+
+    it('undoes a stop booked outside the loaded range and announces it', async () => {
+      const store = TestBed.inject(EntriesStore);
+      const loading = store.load({ from: '2026-03-16', to: '2026-03-22' });
+      expectReq('GET', '/api/v1/entries').flush([]);
+      await loading;
+      const say = vi.spyOn(TestBed.inject(Announcer), 'say');
+      await open(running());
+      button('Stop').click();
+      expectReq('POST', '/api/v1/timer/stop').flush({
+        timer: { running: false },
+        entries: [entry('e1', 600)],
+      });
+      await vi.waitFor(() => expect(lastToast()?.action?.label).toBe('Undo'));
+      expect(store.entries()).toEqual([]);
+
+      TestBed.inject(ToastService).act(lastToast()!.id);
+      await vi.waitFor(() => expectReq('DELETE', '/api/v1/entries/e1').flush(null));
+      await vi.waitFor(() => expect(say).toHaveBeenCalledWith('Booking undone.'));
+    });
+
+    it('reports a failed undo and does not announce it as done', async () => {
+      const say = vi.spyOn(TestBed.inject(Announcer), 'say');
+      await open(running());
+      button('Stop').click();
+      expectReq('POST', '/api/v1/timer/stop').flush({
+        timer: { running: false },
+        entries: [entry('e1', 600)],
+      });
+      await vi.waitFor(() => expect(lastToast()?.action?.label).toBe('Undo'));
+
+      TestBed.inject(ToastService).act(lastToast()!.id);
+      const f = problem('INTERNAL', 500, 'Boom');
+      await vi.waitFor(() => expectReq('DELETE', '/api/v1/entries/e1').flush(f.body, f.opts));
+      await vi.waitFor(() => expect(lastToast()?.kind).toBe('bad'));
+      expect(say).not.toHaveBeenCalledWith('Booking undone.');
+      expect(
+        TestBed.inject(EntriesStore)
+          .entries()
+          .map((e) => e.id),
+      ).toEqual(['e1']);
     });
 
     it('keeps focus in the dock: Stop hands it to Start', async () => {

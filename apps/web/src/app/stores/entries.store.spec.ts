@@ -422,10 +422,25 @@ describe('EntriesStore', () => {
       expect(store.entries()).toEqual([]);
     });
 
-    it('is a no-op for an unknown id', async () => {
-      await seed();
-      await store.remove('ghost');
-      http.expectNone('/api/v1/entries/ghost');
+    it('still deletes an entry outside the loaded range on the server', async () => {
+      await seed(entry('a', 480, 60));
+      const removing = store.remove('elsewhere');
+      expectReq('DELETE', '/api/v1/entries/elsewhere').flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await removing;
+      expect(store.entries().map((e) => e.id)).toEqual(['a']);
+    });
+
+    it('rethrows a failure for an entry outside the loaded range without touching the cache', async () => {
+      await seed(entry('a', 480, 60));
+      const removing = store.remove('elsewhere');
+      const f = fail('INTERNAL', 500);
+      expectReq('DELETE', '/api/v1/entries/elsewhere').flush(f.body, f.opts);
+
+      await expect(removing).rejects.toMatchObject({ code: 'INTERNAL' });
+      expect(store.entries().map((e) => e.id)).toEqual(['a']);
     });
   });
 

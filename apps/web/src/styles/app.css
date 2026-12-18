@@ -162,3 +162,15 @@ a.st-btn {
     height: 24px;
   }
 }
+
+/* Toasts sit in two live regions (polite, alert) inside the stack. */
+#toasts {
+  gap: 0;
+}
+.toast-region {
+  display: grid;
+  gap: 8px;
+}
+.toast-region:not(:empty) + .toast-region:not(:empty) {
+  margin-top: 8px;
+}

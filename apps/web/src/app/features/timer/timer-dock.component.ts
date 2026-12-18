@@ -318,6 +318,7 @@ export class TimerDockComponent {
   /** Undo of a stop: removes the entries it booked (the timer itself stays stopped). */
   private async unbook(ids: readonly string[]): Promise<void> {
     try {
+      // Entries outside the range the store holds are still deleted on the server.
       for (const id of ids) await this.entries.remove(id);
       this.announcer.say('Booking undone.');
     } catch (error) {
@@ -338,7 +339,8 @@ export class TimerDockComponent {
       afterNextRender(
         () => {
           const now = host.ownerDocument.activeElement;
-          if (now && now !== host.ownerDocument.body && host.contains(now)) return;
+          // Focus that already moved anywhere (in the dock or elsewhere) is the user's: keep it.
+          if (now && now !== host.ownerDocument.body) return;
           host.querySelector<HTMLElement>('.dock .actions .lg')?.focus();
         },
         { injector: this.injector },

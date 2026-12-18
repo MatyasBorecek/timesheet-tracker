@@ -127,16 +127,16 @@ export class EntriesStore {
     }
   }
 
+  /** Deletes an entry; one outside the loaded range (not cached) is still deleted on the server. */
   async remove(id: string): Promise<void> {
     const before = this._entries().find((e) => e.id === id);
-    if (!before) return;
-    this.removeLocal(id);
+    if (before) this.removeLocal(id);
     try {
       await this.api.invoke(deleteEntry, { entryId: id });
     } catch (error) {
       const apiError = toApiError(error);
       if (apiError.hasCode('NOT_FOUND')) return; // already gone elsewhere
-      this.restoreLocal(before);
+      if (before) this.restoreLocal(before);
       throw apiError;
     }
   }

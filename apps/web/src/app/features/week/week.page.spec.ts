@@ -7,6 +7,7 @@ import { Project, WeekSummary, provideApiConfiguration } from '../../core/api/ge
 import { AuthService } from '../../core/auth/auth.service';
 import { RealtimeService } from '../../core/realtime/realtime.service';
 import { NOW } from '../../core/time/now';
+import { formatDateLong } from '../../shared/dates';
 import { ProjectsStore } from '../../stores/projects.store';
 import { WeekPage } from './week.page';
 
@@ -114,7 +115,7 @@ describe('WeekPage', () => {
     const dayLinks = Array.from(root.querySelectorAll('section[aria-labelledby="by-day"] li a'));
     expect(dayLinks.map((a) => a.getAttribute('href'))).toEqual(dates.map((d) => `/day/${d}`));
     expect(dayLinks[0]?.getAttribute('aria-label')).toBe(
-      'Monday, 9 March 2026: 8 h (Alpha 8 h). Open day.',
+      `${formatDateLong('2026-03-09')}: 8 h (Alpha 8 h). Open day.`,
     );
     expect(dayLinks.map((a) => a.getAttribute('aria-label')?.replace(/^.*: /, ''))).toEqual([
       '8 h (Alpha 8 h). Open day.',
@@ -128,7 +129,9 @@ describe('WeekPage', () => {
     const bars = Array.from(root.querySelectorAll('section[aria-labelledby="by-day"] .col .val'));
     expect(bars.map((e) => e.textContent?.trim())).toEqual(['8:00', '8:00', '4:00']);
     // Bar tooltips carry the same text as the accessible name, minus the action.
-    expect(dayLinks[2]?.getAttribute('title')).toBe('Wednesday, 11 March 2026: 4 h (Alpha 4 h)');
+    expect(dayLinks[2]?.getAttribute('title')).toBe(
+      `${formatDateLong('2026-03-11')}: 4 h (Alpha 4 h)`,
+    );
     expect(root.querySelector('.col.today')?.getAttribute('href')).toBe('/day/2026-03-11');
     expect(root.querySelectorAll('.col.future')).toHaveLength(4);
 

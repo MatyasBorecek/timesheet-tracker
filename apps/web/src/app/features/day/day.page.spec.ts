@@ -781,6 +781,44 @@ describe('DayPage', () => {
       }
     });
 
+    it('gives focus back to the restored entry when deleting it fails', async () => {
+      await open(DAY, [entry('a', 540, 60)]);
+      document.body.appendChild(root);
+      try {
+        entryButtons()[0].focus();
+        press(entryButtons()[0], 'Delete');
+        expectReq('DELETE', '/api/v1/entries/a').flush(
+          { type: 'about:blank', title: 'Internal', status: 500, code: 'INTERNAL' },
+          { status: 500, statusText: 'Server Error' },
+        );
+        await settle();
+        expect(document.activeElement).toBe(entryButtons()[0]);
+      } finally {
+        root.remove();
+      }
+    });
+
+    it('leaves focus alone when the user moved it elsewhere while deleting', async () => {
+      await open(DAY, [entry('a', 540, 60)]);
+      document.body.appendChild(root);
+      const elsewhere = document.createElement('button');
+      document.body.appendChild(elsewhere);
+      try {
+        entryButtons()[0].focus();
+        press(entryButtons()[0], 'Delete');
+        elsewhere.focus();
+        expectReq('DELETE', '/api/v1/entries/a').flush(null, {
+          status: 204,
+          statusText: 'No Content',
+        });
+        await settle();
+        expect(document.activeElement).toBe(elsewhere);
+      } finally {
+        elsewhere.remove();
+        root.remove();
+      }
+    });
+
     it('shows the failure when removing is rejected by the server', async () => {
       await open(DAY, [entry('a', 540, 60)]);
       press(entryButtons()[0], 'Delete');

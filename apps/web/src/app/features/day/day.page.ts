@@ -387,9 +387,15 @@ export class DayPage {
     afterNextRender(() => this.focusEntryOrGrid(id), { injector: this.injector });
   }
 
+  /**
+   * Gives focus back to an entry (or the grid when it is gone), but only when focus was lost to
+   * <body>: focus the user already put somewhere else stays there.
+   */
   private focusEntryOrGrid(id: string | null): void {
     const body = this.gridBody()?.nativeElement;
     if (!body) return;
+    const active = body.ownerDocument.activeElement;
+    if (active && active !== body.ownerDocument.body) return;
     const entry = Array.from(body.querySelectorAll<HTMLElement>('[data-entry-id]')).find(
       (el) => el.dataset['entryId'] === id,
     );
@@ -757,19 +763,22 @@ export class DayPage {
   protected async removeEntry(entry: TimeEntry, event?: Event): Promise<void> {
     event?.preventDefault();
     if (this.isPending(entry)) return;
-    // Deleting from the entry's own button removes the focused element: park the cursor there.
+    // Deleting from the entry's own button removes the focused element: park the cursor there
+    // and, once the delete settles, put focus on the grid (or back on the entry if it failed).
     const focused = !!event;
+    if (focused) this.cursor.set(entryToRange(entry).start);
+    const refocus = (id: string | null) => {
+      if (focused) afterNextRender(() => this.focusEntryOrGrid(id), { injector: this.injector });
+    };
     try {
       await this.entries.remove(entry.id);
-      if (focused) {
-        this.cursor.set(entryToRange(entry).start);
-        afterNextRender(() => this.focusEntryOrGrid(null), { injector: this.injector });
-      }
+      refocus(null);
       this.toast.warn(`Deleted ${this.projectName(entry.projectId)} ${this.timeSpan(entry)}`, {
         label: 'Undo',
         run: () => void this.attempt(() => this.entries.create(toCreate(entry))),
       });
     } catch (error) {
+      refocus(entry.id);
       this.toast.error(error);
     }
   }

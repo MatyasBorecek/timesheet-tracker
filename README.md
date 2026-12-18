@@ -24,6 +24,30 @@ dart run apps/api/bin/server.dart          # http://localhost:8080/api/v1/health
 cd apps/web && npm install && npm start    # http://localhost:4200
 ```
 
+## Run with Docker
+```bash
+docker compose up --build        # web + API on http://localhost:8080
+```
+nginx serves the SPA and proxies `/api` (incl. the WebSocket on `/api/v1/ws`) to the API container, so
+everything is same-origin. SQLite lives on the named volume `stint-data`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `STINT_WEB_PORT` | `8080` | Host port of the web container |
+| `STINT_ENV` | `dev` | `prod` enforces a real `STINT_JWT_SECRET` and secure cookies |
+| `STINT_JWT_SECRET` | insecure dev default | **Set it** (≥ 32 chars) whenever `STINT_ENV=prod` |
+| `STINT_COOKIE_SECURE` | follows `STINT_ENV` | Set `false` to run `STINT_ENV=prod` over plain HTTP locally |
+
+See [`.env.example`](.env.example). Reset the data with `docker compose down -v`.
+
+## End-to-end tests
+Playwright suite in [`e2e/`](e2e/) (page objects in `e2e/pages`), run against a running stack:
+```bash
+docker compose up --build --detach --wait
+cd e2e && npm ci && npx playwright install chromium && npm test
+```
+`E2E_BASE_URL` points it elsewhere (default `http://localhost:8080`). Each test registers its own user.
+
 ## How this repo is built
 The repo is AI-driven: Claude Code sessions work as a small team on parallel work packages.
 Conventions in [`CLAUDE.md`](CLAUDE.md); roles in [`.claude/agents`](.claude/agents); the

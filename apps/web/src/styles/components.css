@@ -1663,7 +1663,11 @@ main {
   display: flex;
 }
 .menu .seg button {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 6px;
+  gap: 5px;
+  letter-spacing: 0.04em;
   justify-content: center;
 }
 
@@ -1697,6 +1701,8 @@ main {
   margin: 4px auto 8px;
   width: min(100%, 300px);
   aspect-ratio: 1;
+  /* Lets the centre text scale with the ring so it always stays inside it. */
+  container-type: inline-size;
 }
 .ringwrap svg {
   position: absolute;
@@ -1733,11 +1739,19 @@ main {
   position: relative;
   text-align: center;
   display: grid;
-  gap: 8px;
+  gap: 6px;
   justify-items: center;
+  /* Inner lap ring leaves ~70% of the width; keep a margin inside it. */
+  max-width: 62%;
 }
 .ringc .big {
-  font-size: clamp(72px, 15vw, 120px);
+  font-size: clamp(44px, 24cqi, 84px);
+}
+.ringc .stat-line {
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--st-text-xs);
+  text-wrap: balance;
 }
 .stat-line {
   display: flex;

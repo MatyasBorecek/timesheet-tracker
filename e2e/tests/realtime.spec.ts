@@ -1,4 +1,5 @@
 import { AuthPage } from '../pages/auth.page';
+import { ShellPage } from '../pages/shell.page';
 import { DayPage } from '../pages/day.page';
 import { TimerDock } from '../pages/timer-dock.page';
 import { newProjectName } from '../support/data';
@@ -19,6 +20,8 @@ test('a timer started in one tab shows up in another and stops there too', async
     // Tab B: a separate browser context, signed in as the same user.
     const pageB = await contextB.newPage();
     await new AuthPage(pageB).login(user);
+    await new ShellPage(pageA).expectLive();
+    await new ShellPage(pageB).expectLive();
     const dockA = new TimerDock(pageA);
     const dockB = new TimerDock(pageB);
     await dockB.expectIdle();
@@ -51,6 +54,8 @@ test('an entry painted in one tab appears in another', async ({ browser, user })
     const dayB = new DayPage(pageB);
     await dayB.goto('2025-03-10');
     await dayA.goto('2025-03-10');
+    await new ShellPage(pageA).expectLive();
+    await new ShellPage(pageB).expectLive();
     await dayA.choosePaintProject(project);
     await dayA.paintWithKeyboard(4);
 

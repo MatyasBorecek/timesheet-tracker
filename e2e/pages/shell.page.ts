@@ -11,7 +11,12 @@ export class ShellPage {
   }
 
   async goTo(section: 'Day' | 'Week' | 'Projects' | 'Export'): Promise<void> {
-    await this.nav.getByRole('link', { name: section }).click();
+    await this.nav.getByRole('link', { name: section, exact: true }).click();
+  }
+
+  /** Realtime socket is open: the shell only shows "Offline"/"Reconnecting…" while it is not. */
+  async expectLive(): Promise<void> {
+    await expect(this.page.getByRole('status').filter({ hasText: /Offline|Reconnecting/ })).toBeHidden();
   }
 
   async signOut(): Promise<void> {

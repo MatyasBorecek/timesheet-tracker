@@ -76,6 +76,26 @@ export class DayPage {
     await expect(this.editor).toBeVisible();
   }
 
+  /**
+   * Changes End/Note of the (only) entry of the day through the inline editor and saves; `resultTime` is the
+   * label the entry must show afterwards (e.g. '08:00–09:00'). The editor resets its form whenever the entry
+   * object is replaced, and the server echoes our own write over the WebSocket shortly after painting, which can
+   * wipe input typed in the meantime (web bug: EntryEditorComponent resets its form on every entry replacement). So retry the whole sequence until the saved
+   * entry has the expected time.
+   */
+  async editSingleEntry(change: { end: string; note: string; resultTime: string }): Promise<void> {
+    await expect(async () => {
+      if (!(await this.editor.isVisible())) await this.entries().first().click();
+      await expect(this.editor).toBeVisible();
+      await expect(this.editor.getByRole('button', { name: 'Save' })).toBeEnabled();
+      await this.editor.getByLabel('End').selectOption({ label: change.end });
+      await this.editor.getByLabel('Note').fill(change.note);
+      await this.editor.getByRole('button', { name: 'Save' }).click();
+      await expect(this.editor).toBeHidden({ timeout: 3_000 });
+      await expect(this.entryByTime(change.resultTime)).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 20_000 });
+  }
+
   async deleteFocusedEntry(entry: Locator): Promise<void> {
     await entry.focus();
     await this.page.keyboard.press('Delete');

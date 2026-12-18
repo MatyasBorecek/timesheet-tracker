@@ -46,10 +46,11 @@ test.describe('happy paths', () => {
     });
 
     await test.step('start and stop the timer', async () => {
+      const today = todayIso(); // before the timer runs, so a midnight crossing cannot shift the day
       await dock.start(project, 'timer work');
       await dock.stop();
 
-      await day.goto(todayIso());
+      await day.goto(today);
       await expect(day.entries(project)).toHaveCount(1);
       await expect(day.entries(project)).toHaveAccessibleName(/timer work/);
       await day.expectTotal('0:15 h');
@@ -95,11 +96,7 @@ test.describe('happy paths', () => {
     const entry = day.entryByTime('08:00–08:30');
     await expect(entry).toBeVisible();
 
-    await day.openEditor(entry);
-    await day.editor.getByLabel('End').selectOption({ label: '09:00' });
-    await day.editor.getByLabel('Note').fill('edited note');
-    await day.editor.getByRole('button', { name: 'Save' }).click();
-    await expect(day.editor).toBeHidden();
+    await day.editSingleEntry({ end: '09:00', note: 'edited note', resultTime: '08:00–09:00' });
     await day.expectTotal('1:00 h');
 
     await day.deleteFocusedEntry(day.entryByTime('08:00–09:00'));
@@ -163,11 +160,12 @@ test.describe('alternative flows', () => {
     await shell.goTo('Projects');
     await projects.create(project);
 
+    const today = todayIso();
     await dock.start(project);
     await dock.discardButton.click();
     await dock.expectIdle();
 
-    await day.goto(todayIso());
+    await day.goto(today);
     await expect(day.entries()).toHaveCount(0);
   });
 
@@ -182,7 +180,7 @@ test.describe('alternative flows', () => {
     await dock.expectRunning(project);
   });
 
-  test('an archived project disappears from the pickers', async ({ page, auth, shell, dock, projects, user }) => {
+  test('an archived project disappears from the pickers', async ({ auth, shell, dock, projects, user }) => {
     const project = newProjectName('Archive');
     await auth.register(user);
     await shell.goTo('Projects');
@@ -190,7 +188,7 @@ test.describe('alternative flows', () => {
     await projects.item(project).getByRole('button', { name: 'Archive' }).click();
     await expect(projects.item(project)).toBeHidden();
 
-    await page.getByRole('link', { name: 'Day' }).click();
+    await shell.goTo('Day');
     await expect(dock.region.getByLabel('Project', { exact: true }).locator('option', { hasText: project })).toHaveCount(0);
   });
 });

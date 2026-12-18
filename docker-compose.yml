@@ -2,6 +2,8 @@
 #   docker compose up --build        → http://localhost:8080
 # Configuration (all optional, see .env.example):
 #   STINT_WEB_PORT      host port of the web entry point (default 8080)
+#   STINT_WEB_BIND      host interface to publish on (default 127.0.0.1; the dev defaults are NOT safe to expose,
+#                       set 0.0.0.0 only together with STINT_ENV=prod and a real STINT_JWT_SECRET)
 #   STINT_ENV           dev | prod (default dev)
 #   STINT_JWT_SECRET    ≥ 32 random chars; REQUIRED when STINT_ENV=prod (the API refuses the dev default)
 #   STINT_COOKIE_SECURE true|false (default: true in prod, false otherwise)
@@ -47,9 +49,10 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "${STINT_WEB_PORT:-8080}:8080"
+      - "${STINT_WEB_BIND:-127.0.0.1}:${STINT_WEB_PORT:-8080}:8080"
     healthcheck:
-      # Goes through the proxy to the API, so "healthy" means the whole chain works.
+      # Overrides the image HEALTHCHECK (/healthz). Goes through the proxy to the API on purpose, so
+      # "healthy" means the whole chain works (and `compose up --wait` only returns when it does).
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/api/v1/health"]
       interval: 5s
       timeout: 3s

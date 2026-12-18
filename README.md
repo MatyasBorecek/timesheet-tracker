@@ -34,6 +34,7 @@ everything is same-origin. SQLite lives on the named volume `stint-data`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `STINT_WEB_PORT` | `8080` | Host port of the web container |
+| `STINT_WEB_BIND` | `127.0.0.1` | Host interface to publish on. The dev defaults (`STINT_ENV=dev`, public JWT secret) are not safe to expose: only use `0.0.0.0` together with `STINT_ENV=prod` and a real `STINT_JWT_SECRET` |
 | `STINT_ENV` | `dev` | `prod` enforces a real `STINT_JWT_SECRET` and secure cookies |
 | `STINT_JWT_SECRET` | insecure dev default | **Set it** (≥ 32 chars) whenever `STINT_ENV=prod` |
 | `STINT_COOKIE_SECURE` | follows `STINT_ENV` | Set `false` to run `STINT_ENV=prod` over plain HTTP locally |

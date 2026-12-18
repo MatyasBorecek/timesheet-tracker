@@ -1,0 +1,216 @@
+<header class="page-head">
+  <div>
+    <p class="eyebrow">Workspace</p>
+    <h1 class="h1">Projects</h1>
+  </div>
+  <div class="daynav">
+    <label class="seg-check">
+      <input type="checkbox" [checked]="showArchived()" (change)="toggleArchived($event)" />
+      Show archived
+    </label>
+    <button class="st-btn primary" type="button" (click)="startCreate()">
+      <app-icon name="plus" [size]="18" />New project
+    </button>
+  </div>
+</header>
+
+@if (store.error(); as error) {
+  <div class="banner" role="alert">
+    <app-icon name="alert" />
+    <div>
+      <h3>Couldn’t load projects</h3>
+      <p>{{ error.userMessage }}</p>
+    </div>
+    <button class="st-btn sm" type="button" (click)="store.load()">Retry</button>
+  </div>
+}
+
+<div class="pgrid">
+  <section class="plist-area" aria-labelledby="pl-title">
+    <h2 class="sr-only" id="pl-title">{{ showArchived() ? 'All projects' : 'Active projects' }}</h2>
+    @if (!store.loaded() && !store.error()) {
+      <div class="plist" aria-hidden="true">
+        @for (i of [1, 2, 3]; track i) {
+          <div class="card"><div class="skel" style="height: 140px"></div></div>
+        }
+      </div>
+      <p class="sr-only" role="status">Loading projects…</p>
+    } @else if (store.loaded() && cards().length === 0) {
+      <div class="card emptyst" data-testid="projects-empty">
+        <div class="glyph" aria-hidden="true"><i></i><i></i><i></i></div>
+        @if (!showArchived() && hasArchived()) {
+          <h2>No active projects</h2>
+          <p>Every project is archived. Show archived to restore one, or create a new one.</p>
+        } @else {
+          <h2>No projects yet</h2>
+          <p>Projects colour your time blocks. Create the first one to start painting.</p>
+        }
+        <button class="st-btn primary" type="button" (click)="startCreate()">
+          <app-icon name="plus" [size]="18" />Create project
+        </button>
+      </div>
+    }
+    <ul class="plist">
+      @for (card of cards(); track card.project.id; let i = $index) {
+        <li class="reveal" [style.--i]="i">
+          <article
+            class="card pcard"
+            [class.arch]="card.project.archived"
+            [class.editing]="editingId() === card.project.id"
+            [style]="card.vars"
+            [attr.aria-labelledby]="'pc-' + card.project.id"
+          >
+            <div class="top">
+              <span class="sw" aria-hidden="true">{{ card.initial }}</span>
+              <div class="who">
+                <h3 [id]="'pc-' + card.project.id">{{ card.project.name }}</h3>
+                <p class="cl">{{ card.project.clientName || 'No client' }}</p>
+              </div>
+              @if (card.project.archived) {
+                <span class="chip status">Archived</span>
+              }
+            </div>
+            <p class="stat">
+              <span class="display num">{{ card.week ?? '–:––' }}</span>
+              <span class="eyebrow">h this week</span>
+            </p>
+            <div class="spark" aria-hidden="true">
+              @for (h of card.spark; track $index) {
+                <i [style.height.%]="h"></i>
+              }
+            </div>
+            <div class="acts">
+              <button
+                class="st-btn sm ghost"
+                type="button"
+                [attr.aria-describedby]="'pc-' + card.project.id"
+                [attr.aria-pressed]="editingId() === card.project.id"
+                (click)="edit(card.project)"
+              >
+                <app-icon name="pencil" [size]="16" />Edit
+              </button>
+              <button
+                class="st-btn sm ghost"
+                type="button"
+                [attr.aria-describedby]="'pc-' + card.project.id"
+                (click)="toggleArchive(card.project)"
+              >
+                <app-icon name="archive" [size]="16" />{{
+                  card.project.archived ? 'Restore' : 'Archive'
+                }}
+              </button>
+              <button
+                class="st-btn sm ghost del"
+                type="button"
+                [attr.aria-describedby]="'pc-' + card.project.id"
+                (click)="remove(card.project)"
+              >
+                <app-icon name="trash" [size]="16" />Delete
+              </button>
+            </div>
+          </article>
+        </li>
+      }
+    </ul>
+  </section>
+
+  <section class="card pform" aria-labelledby="pf-title">
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <div class="card-h">
+        <h2 class="eyebrow" id="pf-title">{{ editingId() ? 'Edit project' : 'New project' }}</h2>
+      </div>
+      <div class="fields">
+        <div class="field">
+          <label for="p-name">Name</label>
+          <input
+            #nameInput
+            id="p-name"
+            class="st-input"
+            type="text"
+            formControlName="name"
+            maxlength="80"
+            autocomplete="off"
+            aria-describedby="p-name-err"
+            [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid"
+          />
+          <span class="err" id="p-name-err">
+            @if (form.controls.name.touched && form.controls.name.invalid) {
+              <span class="field-error">{{ nameError() }}</span>
+            }
+          </span>
+        </div>
+        <div class="field">
+          <label for="p-client">Client</label>
+          <input
+            id="p-client"
+            class="st-input"
+            type="text"
+            formControlName="clientName"
+            maxlength="80"
+            autocomplete="off"
+            placeholder="Optional"
+          />
+        </div>
+        <div class="field">
+          <span class="lbl" id="p-colour-l">Colour</span>
+          <div class="swatches" role="radiogroup" aria-labelledby="p-colour-l">
+            @for (sw of swatches; track sw.hex; let i = $index) {
+              <button
+                type="button"
+                role="radio"
+                [attr.aria-checked]="colorIndex() === i"
+                [attr.aria-label]="sw.name"
+                [tabindex]="swatchTabIndex(i)"
+                [style]="sw.vars"
+                (click)="pickColor(sw.hex)"
+                (keydown)="swatchKey($event, i)"
+              >
+                <app-icon name="check" [size]="18" />
+              </button>
+            }
+          </div>
+        </div>
+        <div class="field">
+          <label for="p-hex">Custom colour</label>
+          <input
+            id="p-hex"
+            class="st-input num"
+            type="text"
+            formControlName="color"
+            maxlength="7"
+            placeholder="#RRGGBB"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="p-hex-err"
+            [attr.aria-invalid]="form.controls.color.touched && form.controls.color.invalid"
+          />
+          <span class="err" id="p-hex-err">
+            @if (form.controls.color.touched && form.controls.color.invalid) {
+              <span class="field-error">Enter a colour as #RRGGBB.</span>
+            }
+          </span>
+        </div>
+        <div class="pf-prev" aria-hidden="true">
+          <span class="chip" [style]="preview().vars"
+            ><span class="dot"></span>{{ preview().name }}</span
+          >
+          <span class="help">Preview on the brush</span>
+        </div>
+      </div>
+      @if (formError(); as message) {
+        <div class="banner" role="alert">
+          <app-icon name="alert" />
+          <p>{{ message }}</p>
+        </div>
+      }
+      <div class="pf-actions">
+        @if (editingId()) {
+          <button class="st-btn ghost" type="button" (click)="cancelEdit()">Cancel</button>
+        }
+        <button class="st-btn primary" type="submit" [attr.aria-busy]="busy()" [disabled]="busy()">
+          {{ editingId() ? 'Save' : 'Add project' }}
+        </button>
+      </div>
+    </form>
+  </section>
+</div>

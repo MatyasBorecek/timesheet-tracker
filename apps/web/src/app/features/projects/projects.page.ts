@@ -1,142 +1,126 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { startWith } from 'rxjs';
 import { toApiError } from '../../core/api/api-error';
 import { Project } from '../../core/api/generated';
+import { NOW } from '../../core/time/now';
+import { formatMinutes, mondayOf, todayIso } from '../../shared/dates';
 import { applyServerErrors, serverError } from '../../shared/form-errors';
+import {
+  PROJECT_PALETTE,
+  PROJECT_PALETTE_NAMES,
+  ProjectColorVars,
+  paletteIndex,
+  projectColorVars,
+} from '../../shared/project-color';
+import { IconComponent } from '../../shared/ui/icon.component';
+import { ToastService } from '../../shared/ui/toast.service';
 import { ProjectsStore } from '../../stores/projects.store';
+import { WeekStore } from '../../stores/week.store';
 
-const DEFAULT_COLOR = '#3b82f6';
+const HEX = /^#[0-9A-Fa-f]{6}$/;
+
+interface Swatch {
+  readonly hex: string;
+  readonly name: string;
+  readonly vars: ProjectColorVars;
+}
+
+interface ProjectCard {
+  readonly project: Project;
+  readonly vars: ProjectColorVars;
+  readonly initial: string;
+  /** "H:MM" booked this week, or `null` while the week is unknown. */
+  readonly week: string | null;
+  /** Seven bar heights (percent), Monday first. */
+  readonly spark: readonly number[];
+}
 
 @Component({
   selector: 'app-projects-page',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <main class="page">
-      <header class="row">
-        <h1>Projects</h1>
-        <span class="spacer"></span>
-        <label class="row">
-          <input type="checkbox" [checked]="showArchived()" (change)="toggleArchived($event)" />
-          Show archived
-        </label>
-      </header>
-
-      @if (store.error(); as error) {
-        <div class="alert error" role="alert">
-          Could not load projects: {{ error.userMessage }}
-          <button class="btn small" type="button" (click)="store.load()">Retry</button>
-        </div>
-      }
-      @if (actionError(); as message) {
-        <div class="alert error" role="alert">{{ message }}</div>
-      }
-      @if (hint(); as message) {
-        <div class="alert info" role="status">{{ message }}</div>
-      }
-
-      <form class="card" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-        <h2>{{ editingId() ? 'Edit project' : 'New project' }}</h2>
-        <div class="row">
-          <div class="field">
-            <label for="p-name">Name</label>
-            <input id="p-name" type="text" formControlName="name" maxlength="80" />
-            @if (form.controls.name.touched && form.controls.name.invalid) {
-              <span class="field-error">{{ nameError() }}</span>
-            }
-          </div>
-          <div class="field">
-            <label for="p-client">Client</label>
-            <input id="p-client" type="text" formControlName="clientName" maxlength="80" />
-          </div>
-          <div class="field">
-            <label for="p-color">Color</label>
-            <input id="p-color" type="color" formControlName="color" />
-          </div>
-        </div>
-        @if (formError(); as message) {
-          <div class="alert error" role="alert">{{ message }}</div>
-        }
-        <div class="row">
-          <button class="btn primary" type="submit" [disabled]="busy()">
-            {{ editingId() ? 'Save' : 'Add project' }}
-          </button>
-          @if (editingId()) {
-            <button class="btn" type="button" (click)="cancelEdit()">Cancel</button>
-          }
-        </div>
-      </form>
-
-      @if (store.loaded() && visible().length === 0) {
-        <p class="empty" data-testid="projects-empty">
-          {{
-            showArchived()
-              ? 'No projects yet.'
-              : 'No active projects yet. Add your first one above.'
-          }}
-        </p>
-      }
-      <ul class="plist">
-        @for (project of visible(); track project.id) {
-          <li [class.archived]="project.archived">
-            <span class="swatch" [style.background]="project.color"></span>
-            <span>
-              <strong>{{ project.name }}</strong>
-              @if (project.clientName) {
-                <span class="muted"> · {{ project.clientName }}</span>
-              }
-              @if (project.archived) {
-                <span class="muted"> (archived)</span>
-              }
-            </span>
-            <span class="spacer"></span>
-            <button class="btn small" type="button" (click)="edit(project)">Edit</button>
-            <button class="btn small" type="button" (click)="toggleArchive(project)">
-              {{ project.archived ? 'Restore' : 'Archive' }}
-            </button>
-            <button class="btn small danger" type="button" (click)="remove(project)">Delete</button>
-          </li>
-        }
-      </ul>
-    </main>
-  `,
-  styles: `
-    .plist {
-      list-style: none;
-      padding: 0;
-      li {
-        display: flex;
-        gap: var(--space-2);
-        align-items: center;
-        padding: var(--space-2) 0;
-        border-bottom: 1px solid var(--color-border);
-      }
-      .archived {
-        opacity: 0.65;
-      }
-    }
-  `,
+  templateUrl: './projects.page.html',
+  styleUrl: './projects.page.scss',
 })
 export class ProjectsPage {
   protected readonly store = inject(ProjectsStore);
+  private readonly week = inject(WeekStore);
+  private readonly toast = inject(ToastService);
   private readonly fb = inject(FormBuilder).nonNullable;
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly nameInput = viewChild.required<ElementRef<HTMLInputElement>>('nameInput');
+
+  protected readonly swatches: readonly Swatch[] = PROJECT_PALETTE.map((hex, i) => ({
+    hex,
+    name: PROJECT_PALETTE_NAMES[i],
+    vars: projectColorVars(hex),
+  }));
 
   protected readonly showArchived = signal(false);
   protected readonly editingId = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly formError = signal<string | null>(null);
-  protected readonly actionError = signal<string | null>(null);
-  protected readonly hint = signal<string | null>(null);
-
-  protected readonly visible = computed(() =>
-    this.showArchived() ? this.store.items() : this.store.active(),
-  );
 
   protected readonly form = this.fb.group({
     name: ['', [Validators.required, Validators.maxLength(80)]],
     clientName: ['', Validators.maxLength(80)],
-    color: [DEFAULT_COLOR, Validators.pattern(/^#[0-9A-Fa-f]{6}$/)],
+    color: [this.freeColor(), [Validators.required, Validators.pattern(HEX)]],
   });
+
+  private readonly formValue = toSignal(
+    this.form.valueChanges.pipe(startWith(this.form.getRawValue())),
+    { requireSync: true },
+  );
+
+  /** Palette index of the chosen colour, `-1` for a custom one. */
+  protected readonly colorIndex = computed(() => paletteIndex(this.formValue().color ?? ''));
+  protected readonly preview = computed(() => {
+    const { name, color } = this.formValue();
+    return {
+      name: name?.trim() || 'Project name',
+      vars: projectColorVars(HEX.test(color ?? '') ? color : null),
+    };
+  });
+
+  protected readonly visible = computed(() =>
+    this.showArchived() ? this.store.items() : this.store.active(),
+  );
+  protected readonly hasArchived = computed(() => this.store.items().some((p) => p.archived));
+
+  protected readonly cards = computed<ProjectCard[]>(() => {
+    const summary = this.week.summary();
+    const thisWeek = summary?.weekStart === this.weekStart ? summary : null;
+    return this.visible().map((project) => {
+      const perDay = (thisWeek?.days ?? []).map(
+        (day) => day.byProject.find((item) => item.projectId === project.id)?.minutes ?? 0,
+      );
+      const total = thisWeek?.byProject.find((item) => item.projectId === project.id)?.minutes;
+      const max = Math.max(...perDay, 1);
+      return {
+        project,
+        vars: projectColorVars(project.color),
+        initial: project.name.trim().charAt(0).toUpperCase(),
+        week: thisWeek ? formatMinutes(total ?? 0) : null,
+        spark: perDay.length ? perDay.map((m) => (m ? Math.max(8, (m / max) * 100) : 0)) : [],
+      };
+    });
+  });
+
+  private readonly weekStart = mondayOf(todayIso(inject(NOW)()));
+
+  constructor() {
+    void this.week.load(this.weekStart);
+  }
 
   protected nameError(): string {
     const control = this.form.controls.name;
@@ -149,6 +133,41 @@ export class ProjectsPage {
     this.showArchived.set((event.target as HTMLInputElement).checked);
   }
 
+  protected pickColor(hex: string): void {
+    this.form.controls.color.setValue(hex);
+    this.form.controls.color.markAsDirty();
+  }
+
+  /** Radio-group keys: arrows move and select, Home/End jump. */
+  protected swatchKey(event: KeyboardEvent, index: number): void {
+    const n = this.swatches.length;
+    const next =
+      event.key === 'ArrowRight' || event.key === 'ArrowDown'
+        ? (index + 1) % n
+        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+          ? (index - 1 + n) % n
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? n - 1
+              : null;
+    if (next === null) return;
+    event.preventDefault();
+    this.pickColor(this.swatches[next].hex);
+    this.host.nativeElement.querySelectorAll<HTMLButtonElement>('.swatches button')[next]?.focus();
+  }
+
+  /** Roving tab stop: the checked swatch, or the first when the colour is custom. */
+  protected swatchTabIndex(index: number): number {
+    const checked = this.colorIndex();
+    return index === (checked >= 0 ? checked : 0) ? 0 : -1;
+  }
+
+  protected startCreate(): void {
+    if (this.editingId()) this.cancelEdit();
+    this.focusName();
+  }
+
   protected edit(project: Project): void {
     this.editingId.set(project.id);
     this.form.reset({
@@ -157,11 +176,12 @@ export class ProjectsPage {
       color: project.color,
     });
     this.formError.set(null);
+    this.focusName();
   }
 
   protected cancelEdit(): void {
     this.editingId.set(null);
-    this.form.reset({ name: '', clientName: '', color: DEFAULT_COLOR });
+    this.form.reset({ name: '', clientName: '', color: this.freeColor() });
     this.formError.set(null);
   }
 
@@ -170,19 +190,21 @@ export class ProjectsPage {
     if (this.form.invalid) return;
     const { name, clientName, color } = this.form.getRawValue();
     const client = clientName.trim();
+    const trimmed = name.trim();
     this.busy.set(true);
     this.formError.set(null);
-    this.hint.set(null);
     try {
       const id = this.editingId();
       if (id) {
-        await this.store.update(id, { name: name.trim(), color, clientName: client || null });
+        await this.store.update(id, { name: trimmed, color, clientName: client || null });
+        this.toast.success(`“${trimmed}” saved`);
       } else {
         await this.store.create({
-          name: name.trim(),
+          name: trimmed,
           color,
           ...(client ? { clientName: client } : {}),
         });
+        this.toast.success(`“${trimmed}” created`);
       }
       this.cancelEdit();
     } catch (error) {
@@ -199,29 +221,50 @@ export class ProjectsPage {
   }
 
   protected async toggleArchive(project: Project): Promise<void> {
-    this.actionError.set(null);
+    const archive = !project.archived;
     try {
-      await this.store.archive(project.id, !project.archived);
+      await this.store.archive(project.id, archive);
+      if (archive) {
+        if (this.editingId() === project.id) this.cancelEdit();
+        this.toast.success(`“${project.name}” archived`, {
+          label: 'Undo',
+          run: () => void this.toggleArchive({ ...project, archived: true }),
+        });
+      } else {
+        this.toast.success(`“${project.name}” restored`);
+      }
     } catch (error) {
-      this.actionError.set(toApiError(error).userMessage);
+      this.toast.error(error, archive ? 'Couldn’t archive the project.' : 'Couldn’t restore it.');
     }
   }
 
   protected async remove(project: Project): Promise<void> {
-    this.actionError.set(null);
-    this.hint.set(null);
     try {
       await this.store.remove(project.id);
       if (this.editingId() === project.id) this.cancelEdit();
+      this.toast.success(`“${project.name}” deleted`);
     } catch (error) {
       const apiError = toApiError(error);
       if (apiError.hasCode('PROJECT_HAS_ENTRIES')) {
-        this.hint.set(
+        this.toast.warn(
           `“${project.name}” has booked time and cannot be deleted. Archive it instead to hide it from new bookings.`,
+          { label: 'Archive', run: () => void this.toggleArchive(project) },
         );
       } else {
-        this.actionError.set(apiError.userMessage);
+        this.toast.error(apiError, 'Couldn’t delete the project.');
       }
     }
+  }
+
+  /** First palette colour no active project uses yet (falls back to the first). */
+  private freeColor(): string {
+    const used = new Set(this.store.active().map((p) => p.color.toUpperCase()));
+    return PROJECT_PALETTE.find((hex) => !used.has(hex)) ?? PROJECT_PALETTE[0];
+  }
+
+  private focusName(): void {
+    const input = this.nameInput().nativeElement;
+    input.focus();
+    input.scrollIntoView?.({ block: 'center' });
   }
 }

@@ -1,0 +1,53 @@
+.plot {
+  list-style: none;
+  padding: 0;
+
+  > li:not(.tline) {
+    position: relative;
+    min-width: 0;
+  }
+
+  .col {
+    height: 100%;
+  }
+}
+
+.pblist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.target-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+
+  .lbl {
+    flex-basis: 100%;
+    font: 500 var(--st-text-2xs) / 1 var(--st-font-mono);
+    letter-spacing: var(--st-tracking-label);
+    text-transform: uppercase;
+    color: var(--st-text-3);
+  }
+
+  .st-input {
+    width: 120px;
+  }
+
+  .field-error {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--st-danger-text);
+    font-size: var(--st-text-sm);
+  }
+}
+
+.daynav [aria-disabled='true'] {
+  opacity: 0.5;
+  pointer-events: none;
+}

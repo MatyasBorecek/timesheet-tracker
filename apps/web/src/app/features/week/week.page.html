@@ -1,0 +1,254 @@
+<div class="page">
+  <header class="page-head">
+    <div>
+      <p class="eyebrow">
+        {{ eyebrow() }}
+        @if (isThisWeek()) {
+          · This week
+        }
+      </p>
+      <h1 class="h1">Week of {{ title() }}</h1>
+    </div>
+    <nav class="daynav" aria-label="Week navigation">
+      <a class="st-btn icon ghost" [routerLink]="['/week', prev()]" aria-label="Previous week">
+        <app-icon name="cl" />
+      </a>
+      <a
+        class="st-btn sm ghost"
+        [routerLink]="['/week', thisWeek()]"
+        [attr.aria-disabled]="(valid() && isThisWeek()) || null"
+      >
+        This week
+      </a>
+      <a class="st-btn icon ghost" [routerLink]="['/week', next()]" aria-label="Next week">
+        <app-icon name="cr" />
+      </a>
+    </nav>
+  </header>
+
+  @if (!valid()) {
+    <section class="banner" role="alert" data-testid="week-invalid">
+      <app-icon name="alert" />
+      <div>
+        <h3>Not a week start</h3>
+        <p>
+          <code>{{ weekStart() }}</code> is not a Monday.
+        </p>
+      </div>
+      <a class="st-btn sm" [routerLink]="['/week', thisWeek()]">Go to this week</a>
+    </section>
+  } @else {
+    @if (store.error(); as error) {
+      <section class="banner" role="alert">
+        <app-icon name="alert" />
+        <div>
+          <h3>Couldn’t load this week</h3>
+          <p>{{ error.userMessage }}</p>
+        </div>
+        <button class="st-btn sm" type="button" (click)="reload()">Retry</button>
+      </section>
+    }
+
+    @if (summary(); as s) {
+      <div class="wk">
+        <section class="card hero ringcard reveal" style="--i: 1" aria-labelledby="wk-target">
+          <div class="card-h">
+            <h2 class="eyebrow" id="wk-target">Weekly target</h2>
+            @if (!editingTarget()) {
+              <button
+                class="st-btn sm ghost"
+                type="button"
+                (click)="startEditTarget(s.targetMinutes)"
+              >
+                Change target
+              </button>
+            }
+          </div>
+
+          @if (editingTarget()) {
+            <form class="target-form" (ngSubmit)="saveTarget()">
+              <label class="lbl" for="target-hours">Weekly target in hours</label>
+              <input
+                id="target-hours"
+                class="st-input num"
+                type="number"
+                min="0"
+                max="168"
+                step="0.25"
+                name="targetHours"
+                [ngModel]="targetHours()"
+                (ngModelChange)="targetHours.set($event)"
+              />
+              <button class="st-btn sm primary" type="submit">Save</button>
+              <button class="st-btn sm ghost" type="button" (click)="editingTarget.set(false)">
+                Cancel
+              </button>
+              @if (targetError(); as message) {
+                <p class="field-error" role="alert">{{ message }}</p>
+              }
+            </form>
+          }
+
+          <div
+            class="ringwrap"
+            role="progressbar"
+            aria-label="Progress against weekly target"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            [attr.aria-valuenow]="progressValue()"
+            [attr.aria-valuetext]="ringLabel()"
+          >
+            <svg viewBox="0 0 200 200" aria-hidden="true">
+              <circle class="ring-track" cx="100" cy="100" [attr.r]="ring.r" stroke-width="14" />
+              <circle
+                class="ring-val"
+                [class.over]="targetReached()"
+                cx="100"
+                cy="100"
+                [attr.r]="ring.r"
+                stroke-width="14"
+                [attr.stroke-dasharray]="ring.c"
+                [attr.stroke-dashoffset]="ringOffset()"
+              />
+              @if (lap() > 0) {
+                <circle
+                  class="ring-over"
+                  cx="100"
+                  cy="100"
+                  [attr.r]="ring.lapR"
+                  stroke-width="6"
+                  [attr.stroke-dasharray]="ring.lapC"
+                  [attr.stroke-dashoffset]="ring.lapC * (1 - lap())"
+                />
+              }
+              <g class="ring-ticks">
+                @for (t of ticks; track $index) {
+                  <line [attr.x1]="t.x1" [attr.y1]="t.y1" [attr.x2]="t.x2" [attr.y2]="t.y2" />
+                }
+              </g>
+            </svg>
+            <div class="ringc">
+              <p class="eyebrow">Logged</p>
+              <p class="display big" aria-hidden="true">{{ totalHours() }}<small>h</small></p>
+              <p class="stat-line">
+                <span class="num muted"
+                  ><strong class="num" data-testid="week-total">{{ fmt(s.totalMinutes) }} h</strong>
+                  of {{ fmt(s.targetMinutes) }} h target</span
+                >
+                @if (targetReached()) {
+                  <span class="chip status live">Target reached</span>
+                } @else {
+                  <span class="chip status num">{{ percentLabel() }}%</span>
+                }
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="card barscard reveal" style="--i: 2" aria-labelledby="by-day">
+          <div class="card-h">
+            <h2 class="eyebrow" id="by-day">Hours per day</h2>
+            <span class="help num">Dashed = {{ paceLine().label }} pace</span>
+          </div>
+          <ul class="plot" aria-label="Hours per day, stacked by project">
+            @for (col of columns(); track col.date) {
+              <li>
+                <a
+                  class="col"
+                  [class.today]="col.isToday"
+                  [class.future]="col.future"
+                  [routerLink]="['/day', col.date]"
+                  [attr.aria-label]="col.label"
+                  [attr.aria-current]="col.isToday ? 'date' : null"
+                >
+                  <span class="stack" [style]="{ '--v': col.value, '--i': col.index }">
+                    @for (seg of col.segments; track seg.projectId) {
+                      <i [style]="segmentStyle(seg.projectId, seg.minutes)"></i>
+                    }
+                  </span>
+                  @if (col.value > 0) {
+                    <span class="val" [style]="{ '--v': col.value, '--i': col.index }">{{
+                      col.total
+                    }}</span>
+                  }
+                </a>
+              </li>
+            }
+            <li class="tline" aria-hidden="true" [style]="{ '--tv': paceLine().value }">
+              <span>{{ paceLine().label }}</span>
+            </li>
+          </ul>
+          <div class="xl" aria-hidden="true">
+            @for (col of columns(); track col.date) {
+              <span [class.today]="col.isToday">{{ col.axis }}</span>
+            }
+          </div>
+        </section>
+
+        <section class="card brk reveal" style="--i: 3" aria-labelledby="by-project">
+          <div class="card-h">
+            <h2 class="eyebrow" id="by-project">By project</h2>
+            @if (rows().length) {
+              <span class="help">Select a row to highlight its blocks</span>
+            }
+          </div>
+          @if (s.totalMinutes === 0) {
+            <div class="emptyst" data-testid="week-empty">
+              <h2>No time yet</h2>
+              <p>Nothing booked this week yet. Paint blocks on the day view or start the timer.</p>
+              <a class="st-btn primary" [routerLink]="['/day', today()]">Go to today</a>
+            </div>
+          } @else {
+            <ul class="pblist" (pointerleave)="hoverProject.set(null)">
+              @for (row of rows(); track row.projectId) {
+                <li>
+                  <button
+                    class="pb"
+                    type="button"
+                    [style]="rowStyle(row)"
+                    [attr.aria-pressed]="pinnedProject() === row.projectId"
+                    (click)="togglePin(row.projectId)"
+                    (pointerenter)="hoverProject.set(row.projectId)"
+                  >
+                    <i aria-hidden="true"></i>
+                    <span class="nm"
+                      >{{ row.name }}
+                      @if (row.client) {
+                        <small>{{ row.client }}</small>
+                      }
+                    </span>
+                    <span class="bar" aria-hidden="true"><b></b></span>
+                    <span class="v">{{ row.total }}</span>
+                    <span class="p">{{ row.percent | number: '1.0-0' }}%</span>
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
+        <section class="tiles reveal" style="--i: 4" aria-label="Week statistics">
+          @for (tile of tiles(); track tile.label) {
+            <div class="tile">
+              <p class="eyebrow">{{ tile.label }}</p>
+              <p class="val num">
+                {{ tile.value }}
+                @if (tile.unit) {
+                  <small>{{ tile.unit }}</small>
+                }
+              </p>
+              <p class="delta num" [class]="tile.tone">{{ tile.delta }}</p>
+            </div>
+          }
+        </section>
+      </div>
+    } @else if (store.loading()) {
+      <div class="wk" aria-hidden="true">
+        <div class="card ringcard"><div class="skel" style="height: 300px"></div></div>
+        <div class="card barscard"><div class="skel" style="height: 300px"></div></div>
+        <div class="card brk"><div class="skel" style="height: 200px"></div></div>
+      </div>
+      <p class="sr-only" role="status">Loading week…</p>
+    }
+  }
+</div>

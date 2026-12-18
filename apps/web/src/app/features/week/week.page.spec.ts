@@ -113,18 +113,20 @@ describe('WeekPage', () => {
 
     const dayLinks = Array.from(root.querySelectorAll('section[aria-labelledby="by-day"] li a'));
     expect(dayLinks.map((a) => a.getAttribute('href'))).toEqual(dates.map((d) => `/day/${d}`));
-    const dayTotals = Array.from(
-      root.querySelectorAll('section[aria-labelledby="by-day"] li .mono'),
-    );
-    expect(dayTotals.map((e) => e.textContent)).toEqual([
-      '8:00 h',
-      '8:00 h',
-      '4:00 h',
-      '0:00 h',
-      '0:00 h',
-      '0:00 h',
-      '0:00 h',
+    // The date part follows the browser locale; only the duration suffix is fixed.
+    expect(dayLinks.map((a) => a.getAttribute('aria-label')?.replace(/^.*: /, ''))).toEqual([
+      '8 h. Open day.',
+      '8 h. Open day.',
+      '4 h. Open day.',
+      'nothing booked. Open day.',
+      'nothing booked. Open day.',
+      'nothing booked. Open day.',
+      'nothing booked. Open day.',
     ]);
+    const bars = Array.from(root.querySelectorAll('section[aria-labelledby="by-day"] .col .val'));
+    expect(bars.map((e) => e.textContent?.trim())).toEqual(['8:00', '8:00', '4:00']);
+    expect(root.querySelector('.col.today')?.getAttribute('href')).toBe('/day/2026-03-11');
+    expect(root.querySelectorAll('.col.future')).toHaveLength(4);
 
     const projectRow = root.querySelector('section[aria-labelledby="by-project"] li');
     expect(projectRow?.textContent).toContain('Alpha');
@@ -144,9 +146,56 @@ describe('WeekPage', () => {
     expect(root.querySelector('a[href="/week/2026-03-09"]')?.textContent).toContain('This week');
   });
 
-  it('caps progress at 100 % when over target', async () => {
+  it('caps progress at 100 % when over target and draws the second lap', async () => {
     await openWith(summary([3000], { targetMinutes: 1200 }));
     expect(root.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('100');
+    expect(root.textContent).toContain('Target reached');
+    expect(root.querySelector('.ring-val.over')).not.toBeNull();
+    expect(root.querySelector('.ring-over')).not.toBeNull();
+  });
+
+  it('shows the percentage chip and stat tiles below target', async () => {
+    await openWith(summary([480, 480, 240]));
+    expect(root.querySelector('.stat-line .chip')?.textContent?.trim()).toBe('50%');
+    expect(root.querySelector('.ring-over')).toBeNull();
+    const tiles = Array.from(root.querySelectorAll('.tile')).map((t) =>
+      t.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(tiles[0]).toContain('Remaining 20 h 00');
+    expect(tiles[2]).toContain('Mon');
+    expect(tiles[3]).toContain('top: Alpha');
+  });
+
+  it('pins a project row to highlight its blocks and unpins on a second click', async () => {
+    await openWith(
+      summary([120], {
+        byProject: [
+          { projectId: 'p1', minutes: 60 },
+          { projectId: 'p2', minutes: 60 },
+        ],
+        days: dates.map((date, i) => ({
+          date,
+          totalMinutes: i === 0 ? 120 : 0,
+          byProject:
+            i === 0
+              ? [
+                  { projectId: 'p1', minutes: 60 },
+                  { projectId: 'p2', minutes: 60 },
+                ]
+              : [],
+        })),
+      }),
+    );
+    const rows = root.querySelectorAll<HTMLButtonElement>('button.pb');
+    expect(rows).toHaveLength(2);
+    rows[0].click();
+    fixture.detectChanges();
+    expect(rows[0].getAttribute('aria-pressed')).toBe('true');
+    const segments = Array.from(root.querySelectorAll<HTMLElement>('.col .stack i'));
+    expect(segments.map((i) => i.style.opacity)).toEqual(['0.22', '1']);
+    rows[0].click();
+    fixture.detectChanges();
+    expect(rows[0].getAttribute('aria-pressed')).toBe('false');
   });
 
   it('shows the empty state when nothing is booked', async () => {
@@ -154,7 +203,10 @@ describe('WeekPage', () => {
     expect(root.querySelector('[data-testid="week-empty"]')?.textContent).toContain(
       'Nothing booked this week yet.',
     );
-    expect(root.textContent).toContain('No projects booked.');
+    expect(root.querySelector('section[aria-labelledby="by-project"] li')).toBeNull();
+    expect(root.querySelector('[data-testid="week-empty"] a')?.getAttribute('href')).toBe(
+      '/day/2026-03-11',
+    );
     expect(root.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0');
   });
 
@@ -198,15 +250,16 @@ describe('WeekPage', () => {
     );
     await settle();
 
-    const alert = root.querySelector('.alert.error');
-    expect(alert?.textContent).toContain('Could not load the week: Busy');
+    const alert = root.querySelector('.banner[role="alert"]');
+    expect(alert?.textContent).toContain('Couldn’t load this week');
+    expect(alert?.textContent).toContain('Busy');
     expect(root.querySelector('[data-testid="week-total"]')).toBeNull();
 
     alert!.querySelector<HTMLButtonElement>('button')!.click();
     weekReq().flush(summary([120]));
     await settle();
 
-    expect(root.querySelector('.alert.error')).toBeNull();
+    expect(root.querySelector('.banner[role="alert"]')).toBeNull();
     expect(root.querySelector('[data-testid="week-total"]')?.textContent).toContain('2:00 h');
   });
 

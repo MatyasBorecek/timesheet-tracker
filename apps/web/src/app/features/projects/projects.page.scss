@@ -1,0 +1,86 @@
+.pgrid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+
+  @media (min-width: 1024px) {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+.plist-area {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pcard {
+  cursor: default;
+
+  &:hover {
+    transform: none;
+  }
+
+  &.editing {
+    border-color: var(--st-accent-line);
+    box-shadow: 0 0 0 1px var(--st-accent-line);
+  }
+
+  .who {
+    min-width: 0;
+    flex: 1;
+
+    h3 {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: -4px -8px -6px;
+  }
+
+  .del:hover {
+    --fg: var(--st-danger-text);
+  }
+}
+
+.pform {
+  @media (min-width: 1024px) {
+    position: sticky;
+    top: 16px;
+  }
+
+  .card-h h2 {
+    font-size: var(--st-text-xs);
+  }
+
+  .fields {
+    display: grid;
+    gap: 16px;
+  }
+
+  .err:empty {
+    display: none;
+  }
+
+  .banner {
+    margin: 16px 0 0;
+  }
+}
+
+.pf-prev {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pf-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}

@@ -1,0 +1,179 @@
+<header class="page-head">
+  <div>
+    <p class="eyebrow">Reports</p>
+    <h1 class="h1">Export</h1>
+  </div>
+</header>
+
+<div class="xgrid">
+  <form class="card xform" (ngSubmit)="submit()" novalidate aria-labelledby="xf-title">
+    <h2 class="eyebrow" id="xf-title">Entries to export</h2>
+
+    <div class="field">
+      <label for="x-range">Range</label>
+      <select
+        id="x-range"
+        name="range"
+        class="st-select"
+        [ngModel]="range()"
+        (ngModelChange)="pickRange($event)"
+      >
+        @for (preset of presets; track preset.key) {
+          <option [value]="preset.key">{{ preset.label }}</option>
+        }
+        <option value="custom">Custom range</option>
+      </select>
+    </div>
+
+    <div class="row2">
+      <div class="field">
+        <label for="x-from">From</label>
+        <input
+          id="x-from"
+          name="from"
+          type="date"
+          class="st-input num"
+          [attr.aria-invalid]="validation() ? 'true' : null"
+          [attr.aria-describedby]="validation() ? 'x-range-err' : null"
+          [ngModel]="from()"
+          (ngModelChange)="setDate('from', $event)"
+        />
+      </div>
+      <div class="field">
+        <label for="x-to">To</label>
+        <input
+          id="x-to"
+          name="to"
+          type="date"
+          class="st-input num"
+          [attr.aria-invalid]="validation() ? 'true' : null"
+          [attr.aria-describedby]="validation() ? 'x-range-err' : null"
+          [ngModel]="to()"
+          (ngModelChange)="setDate('to', $event)"
+        />
+      </div>
+    </div>
+
+    @if (validation(); as v) {
+      @if (v.kind === 'too-large') {
+        <div class="banner" role="alert">
+          <app-icon name="alert" />
+          <div>
+            <h3>Range too large</h3>
+            <p class="field-error" id="x-range-err">
+              {{ v.message }} · <code>RANGE_TOO_LARGE</code>
+            </p>
+          </div>
+        </div>
+      } @else {
+        <p class="err field-error" id="x-range-err" role="alert">
+          <app-icon name="alert" [size]="14" />{{ v.message }}
+        </p>
+      }
+    }
+
+    <div class="row2">
+      <div class="field">
+        <label for="x-format">Format</label>
+        <select
+          id="x-format"
+          name="format"
+          class="st-select"
+          [ngModel]="format()"
+          (ngModelChange)="format.set($event)"
+        >
+          <option value="csv">CSV</option>
+          <option value="json">JSON</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="x-project">Project</label>
+        <select
+          id="x-project"
+          name="project"
+          class="st-select"
+          [ngModel]="projectId()"
+          (ngModelChange)="projectId.set($event)"
+        >
+          <option value="">All projects</option>
+          @for (project of projects.items(); track project.id) {
+            <option [value]="project.id">
+              {{ project.name }}{{ project.archived ? ' (archived)' : '' }}
+            </option>
+          }
+        </select>
+      </div>
+    </div>
+
+    @if (error(); as e) {
+      <div class="banner" role="alert" data-testid="export-error">
+        <app-icon name="alert" />
+        <div>
+          <h3>{{ e.title }}</h3>
+          <p>
+            {{ e.message }}
+            @if (e.code) {
+              · <code>{{ e.code }}</code>
+            }
+          </p>
+        </div>
+      </div>
+    }
+
+    <div class="xactions">
+      <p class="help num xfile" aria-live="polite">{{ filename() }}</p>
+      <button
+        class="st-btn"
+        type="button"
+        [disabled]="!!busy() || !!validation()"
+        [attr.aria-busy]="busy() === 'copy' ? 'true' : null"
+        (click)="copy()"
+      >
+        <app-icon name="copy" [size]="16" />Copy
+      </button>
+      <button
+        class="st-btn primary"
+        type="submit"
+        [disabled]="!!busy() || !!validation()"
+        [attr.aria-busy]="busy() === 'download' ? 'true' : null"
+      >
+        <app-icon name="download" [size]="16" />{{
+          busy() === 'download' ? 'Exporting…' : 'Download'
+        }}
+      </button>
+    </div>
+  </form>
+
+  <section class="card xprev" aria-labelledby="xp-title">
+    <div class="xprev-h">
+      <h2 class="eyebrow" id="xp-title">Preview</h2>
+      <span class="eyebrow num" aria-live="polite">{{ previewMeta() }}</span>
+    </div>
+    @if (validation()) {
+      <p class="help">Fix the range to see a preview.</p>
+    } @else if (preview().error; as message) {
+      <p class="help">Preview unavailable: {{ message }}</p>
+    } @else if (preview().rows; as rows) {
+      @if (rows.length === 0) {
+        <div class="emptyst xempty" data-testid="export-empty">
+          <div class="glyph" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h2>No entries in this range</h2>
+          <p>Pick a wider range or another project. The export would only hold the header.</p>
+        </div>
+      } @else {
+        <pre
+          class="prev"
+          tabindex="0"
+          aria-label="Export preview"
+          [attr.aria-busy]="preview().loading ? 'true' : null"
+        ><span class="hd">{{ previewText().head }}</span>{{ previewText().body }}</pre>
+        @if (previewText().more; as more) {
+          <p class="help num">{{ more }}</p>
+        }
+      }
+    } @else {
+      <div class="skel" style="height: 168px" aria-hidden="true"></div>
+      <p class="sr-only" role="status">Loading preview…</p>
+    }
+  </section>
+</div>

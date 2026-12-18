@@ -1,0 +1,56 @@
+.xgrid {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  .xgrid {
+    grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  }
+}
+.xform {
+  display: grid;
+  gap: 16px;
+}
+.xform .banner {
+  margin-bottom: 0;
+}
+.xform .err {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.xactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.xfile {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.xprev {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.xprev-h {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.xprev .prev {
+  max-height: 320px;
+  margin: 0;
+}
+.xempty {
+  padding: 24px 8px;
+}
+@media (max-width: 599px) {
+  .row2 {
+    grid-template-columns: 1fr;
+  }
+}

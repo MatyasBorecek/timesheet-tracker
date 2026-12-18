@@ -5,168 +5,75 @@ import {
   effect,
   inject,
   input,
+  signal,
   untracked,
 } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { NOW } from '../../core/time/now';
+import { toApiError } from '../../core/api/api-error';
+import { DaySummary } from '../../core/api/generated';
 import { AuthService } from '../../core/auth/auth.service';
+import { NOW } from '../../core/time/now';
 import {
   addDays,
+  dayOfMonth,
   formatDateLong,
+  formatDuration,
   formatMinutes,
   isMonday,
+  isoWeekNumber,
   mondayOf,
   todayIso,
+  weekdayName,
 } from '../../shared/dates';
+import { ProjectColorVars, projectColorVars } from '../../shared/project-color';
+import { IconComponent } from '../../shared/ui/icon.component';
 import { ProjectsStore } from '../../stores/projects.store';
 import { WeekStore } from '../../stores/week.store';
-import { toApiError } from '../../core/api/api-error';
-import { signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+
+/** Radius of the target ring in its 200×200 viewBox. */
+const RING_R = 88;
+const RING_C = 2 * Math.PI * RING_R;
+const LAP_R = RING_R - 14;
+const LAP_C = 2 * Math.PI * LAP_R;
+const WORKDAYS = 5;
+
+interface DayColumn {
+  readonly date: string;
+  readonly label: string;
+  readonly axis: string;
+  readonly total: string;
+  readonly isToday: boolean;
+  readonly future: boolean;
+  readonly value: number;
+  readonly index: number;
+  readonly segments: readonly { readonly projectId: string; readonly minutes: number }[];
+}
+
+interface ProjectRow {
+  readonly projectId: string;
+  readonly name: string;
+  readonly client: string | null;
+  readonly minutes: number;
+  readonly total: string;
+  readonly percent: number;
+}
+
+interface Tile {
+  readonly label: string;
+  readonly value: string;
+  readonly unit: string;
+  readonly delta: string;
+  readonly tone: 'up' | 'down' | 'muted';
+}
 
 @Component({
   selector: 'app-week-page',
-  imports: [RouterLink, FormsModule],
+  imports: [RouterLink, FormsModule, DecimalPipe, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <main class="page">
-      <header class="row head">
-        <h1>Week of {{ title() }}</h1>
-        <span class="spacer"></span>
-        <a class="btn small" [routerLink]="['/week', prev()]" aria-label="Previous week">‹</a>
-        <a class="btn small" [routerLink]="['/week', thisWeek()]">This week</a>
-        <a class="btn small" [routerLink]="['/week', next()]" aria-label="Next week">›</a>
-      </header>
-
-      @if (!valid()) {
-        <div class="empty" role="alert" data-testid="week-invalid">
-          <p>“{{ weekStart() }}” is not a Monday.</p>
-          <a class="btn" [routerLink]="['/week', thisWeek()]">Go to this week</a>
-        </div>
-      } @else {
-        @if (store.error(); as error) {
-          <div class="alert error" role="alert">
-            Could not load the week: {{ error.userMessage }}
-            <button class="btn small" type="button" (click)="reload()">Retry</button>
-          </div>
-        }
-        @if (store.summary(); as summary) {
-          <section class="card" aria-label="Total">
-            <div class="row">
-              <strong class="mono" data-testid="week-total"
-                >{{ fmt(summary.totalMinutes) }} h</strong
-              >
-              <span class="muted"> of {{ fmt(summary.targetMinutes) }} h target </span>
-              <span class="spacer"></span>
-              @if (editingTarget()) {
-                <label class="sr-only" for="target-hours">Weekly target in hours</label>
-                <input
-                  id="target-hours"
-                  type="number"
-                  min="0"
-                  max="168"
-                  step="0.25"
-                  [ngModel]="targetHours()"
-                  (ngModelChange)="targetHours.set($event)"
-                />
-                <button class="btn small primary" type="button" (click)="saveTarget()">Save</button>
-                <button class="btn small" type="button" (click)="editingTarget.set(false)">
-                  Cancel
-                </button>
-              } @else {
-                <button
-                  class="btn small"
-                  type="button"
-                  (click)="startEditTarget(summary.targetMinutes)"
-                >
-                  Change target
-                </button>
-              }
-            </div>
-            <div
-              class="bar"
-              role="progressbar"
-              aria-label="Progress against weekly target"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              [attr.aria-valuenow]="percent(summary.totalMinutes, summary.targetMinutes)"
-            >
-              <span [style.width.%]="percent(summary.totalMinutes, summary.targetMinutes)"></span>
-            </div>
-            @if (targetError(); as message) {
-              <div class="field-error" role="alert">{{ message }}</div>
-            }
-          </section>
-
-          @if (summary.totalMinutes === 0) {
-            <p class="empty" data-testid="week-empty">Nothing booked this week yet.</p>
-          }
-
-          <section aria-labelledby="by-day">
-            <h2 id="by-day">By day</h2>
-            <ul class="list">
-              @for (day of summary.days; track day.date) {
-                <li>
-                  <a [routerLink]="['/day', day.date]">{{ short(day.date) }}</a>
-                  <span class="spacer"></span>
-                  <span class="mono">{{ fmt(day.totalMinutes) }} h</span>
-                </li>
-              }
-            </ul>
-          </section>
-
-          <section aria-labelledby="by-project">
-            <h2 id="by-project">By project</h2>
-            @if (summary.byProject.length === 0) {
-              <p class="muted">No projects booked.</p>
-            } @else {
-              <ul class="list">
-                @for (item of summary.byProject; track item.projectId) {
-                  <li>
-                    <span class="swatch" [style.background]="color(item.projectId)"></span>
-                    {{ name(item.projectId) }}
-                    <span class="spacer"></span>
-                    <span class="muted">{{ percent(item.minutes, summary.totalMinutes) }}%</span>
-                    <span class="mono">{{ fmt(item.minutes) }} h</span>
-                  </li>
-                }
-              </ul>
-            }
-          </section>
-        } @else if (store.loading()) {
-          <p class="muted" role="status">Loading…</p>
-        }
-      }
-    </main>
-  `,
-  styles: `
-    .head h1 {
-      margin: 0;
-    }
-    .bar {
-      height: 0.6rem;
-      margin-top: var(--space-2);
-      background: var(--color-border);
-      border-radius: 999px;
-      overflow: hidden;
-      span {
-        display: block;
-        height: 100%;
-        background: var(--color-accent);
-      }
-    }
-    .list {
-      list-style: none;
-      padding: 0;
-      li {
-        display: flex;
-        gap: var(--space-2);
-        align-items: center;
-        padding: var(--space-2) 0;
-        border-bottom: 1px solid var(--color-border);
-      }
-    }
-  `,
+  templateUrl: './week.page.html',
+  styleUrl: './week.page.scss',
 })
 export class WeekPage {
   protected readonly store = inject(WeekStore);
@@ -176,14 +83,155 @@ export class WeekPage {
 
   readonly weekStart = input<string>();
 
+  protected readonly ring = { r: RING_R, c: RING_C, lapR: LAP_R, lapC: LAP_C };
+  protected readonly ticks = Array.from({ length: WORKDAYS }, (_, i) => {
+    const a = (i / WORKDAYS) * 2 * Math.PI;
+    const point = (r: number): [number, number] => [100 + Math.cos(a) * r, 100 + Math.sin(a) * r];
+    const [x1, y1] = point(RING_R - 9);
+    const [x2, y2] = point(RING_R + 9);
+    return { x1, y1, x2, y2 };
+  });
+
   protected readonly valid = computed(() => {
     const value = this.weekStart();
     return !!value && isMonday(value);
   });
-  protected readonly title = computed(() => formatDateLong(this.valid() ? this.weekStart()! : ''));
+  protected readonly today = computed(() => todayIso(this.now()));
+  protected readonly thisWeek = computed(() => mondayOf(this.today()));
+  private readonly anchor = computed(() => (this.valid() ? this.weekStart()! : this.thisWeek()));
+  protected readonly isThisWeek = computed(() => this.anchor() === this.thisWeek());
   protected readonly prev = computed(() => addDays(this.anchor(), -7));
   protected readonly next = computed(() => addDays(this.anchor(), 7));
-  private readonly anchor = computed(() => (this.valid() ? this.weekStart()! : this.thisWeek()));
+  protected readonly title = computed(() => formatDateLong(this.anchor()));
+  protected readonly eyebrow = computed(() => {
+    const start = this.anchor();
+    const end = addDays(start, 6);
+    const short = (iso: string): string => `${weekdayName(iso, 'short')} ${dayOfMonth(iso)}`;
+    return `Week ${isoWeekNumber(start)} · ${short(start)} – ${short(end)}`;
+  });
+
+  protected readonly summary = this.store.summary;
+
+  protected readonly percent = computed(() => {
+    const s = this.summary();
+    return s && s.targetMinutes > 0 ? s.totalMinutes / s.targetMinutes : 0;
+  });
+  protected readonly percentLabel = computed(() => Math.round(this.percent() * 100));
+  protected readonly progressValue = computed(() => Math.min(100, this.percentLabel()));
+  protected readonly targetReached = computed(() => {
+    const s = this.summary();
+    return !!s && s.targetMinutes > 0 && s.totalMinutes >= s.targetMinutes;
+  });
+  protected readonly ringOffset = computed(() => RING_C * (1 - Math.min(1, this.percent())));
+  /** Second lap: how far beyond the target the week went (0..1). */
+  protected readonly lap = computed(() => Math.max(0, Math.min(1, this.percent() - 1)));
+  protected readonly totalHours = computed(() =>
+    Math.floor((this.summary()?.totalMinutes ?? 0) / 60),
+  );
+  protected readonly ringLabel = computed(() => {
+    const s = this.summary();
+    return s ? `${formatDuration(s.totalMinutes)} of ${formatDuration(s.targetMinutes)}` : '';
+  });
+
+  private readonly dailyPace = computed(() => (this.summary()?.targetMinutes ?? 0) / WORKDAYS);
+  private readonly scale = computed(() => {
+    const max = Math.max(0, ...(this.summary()?.days ?? []).map((d) => d.totalMinutes));
+    return Math.max(this.dailyPace() * 1.25, max * 1.12, 60);
+  });
+  protected readonly paceLine = computed(() => ({
+    value: this.dailyPace() / this.scale(),
+    label: formatMinutes(Math.round(this.dailyPace())),
+  }));
+
+  protected readonly columns = computed<DayColumn[]>(() => {
+    const today = this.today();
+    return (this.summary()?.days ?? []).map((day, index) => ({
+      date: day.date,
+      index,
+      label: `${formatDateLong(day.date)}: ${
+        day.totalMinutes ? formatDuration(day.totalMinutes) : 'nothing booked'
+      }. Open day.`,
+      axis: `${weekdayName(day.date, 'short')} ${dayOfMonth(day.date)}`,
+      total: formatMinutes(day.totalMinutes),
+      isToday: day.date === today,
+      future: day.date > today,
+      value: day.totalMinutes / this.scale(),
+      segments: [...day.byProject].reverse(),
+    }));
+  });
+
+  protected readonly rows = computed<ProjectRow[]>(() => {
+    const s = this.summary();
+    if (!s) return [];
+    return s.byProject.map((item) => {
+      const project = this.projects.get(item.projectId);
+      return {
+        projectId: item.projectId,
+        name: project?.name ?? 'Unknown project',
+        client: project?.clientName ?? null,
+        minutes: item.minutes,
+        total: `${formatMinutes(item.minutes)} h`,
+        percent: s.totalMinutes > 0 ? (item.minutes / s.totalMinutes) * 100 : 0,
+      };
+    });
+  });
+
+  protected readonly tiles = computed<Tile[]>(() => {
+    const s = this.summary();
+    if (!s) return [];
+    const today = this.today();
+    const remain = Math.max(0, s.targetMinutes - s.totalMinutes);
+    const workdays = s.days.filter((d, i) => i < WORKDAYS && d.date <= today).length || 1;
+    const avg = Math.round(s.totalMinutes / workdays / 15) * 15;
+    const pace = this.dailyPace();
+    const diff = Math.round(Math.abs(avg - pace) / 15) * 15;
+    const busiest = s.days.reduce<DaySummary | null>(
+      (best, d) => (d.totalMinutes > (best?.totalMinutes ?? 0) ? d : best),
+      null,
+    );
+    const top = this.rows()[0];
+    const split = (minutes: number): [string, string] => [
+      String(Math.floor(minutes / 60)),
+      `h ${String(minutes % 60).padStart(2, '0')}`,
+    ];
+    const [remainH, remainM] = split(remain);
+    const [avgH, avgM] = split(avg);
+    return [
+      {
+        label: 'Remaining',
+        value: remainH,
+        unit: remainM,
+        delta: remain ? `to reach ${formatMinutes(s.targetMinutes)}` : 'Target reached',
+        tone: remain ? 'down' : 'up',
+      },
+      {
+        label: 'Avg / workday',
+        value: avgH,
+        unit: avgM,
+        delta: `${avg >= pace ? '+' : '−'}${formatDuration(diff)} vs pace`,
+        tone: avg >= pace ? 'up' : 'down',
+      },
+      {
+        label: 'Busiest day',
+        value: busiest ? weekdayName(busiest.date, 'short') : '–',
+        unit: '',
+        delta: busiest ? `${formatMinutes(busiest.totalMinutes)} h` : 'no data',
+        tone: 'muted',
+      },
+      {
+        label: 'Projects',
+        value: String(s.byProject.length),
+        unit: '',
+        delta: top ? `top: ${top.name}` : 'none yet',
+        tone: 'muted',
+      },
+    ];
+  });
+
+  /** Project pinned by clicking its row; hovering a row previews the same highlight. */
+  protected readonly pinnedProject = signal<string | null>(null);
+  protected readonly hoverProject = signal<string | null>(null);
+  protected readonly highlighted = computed(() => this.pinnedProject() ?? this.hoverProject());
 
   protected readonly editingTarget = signal(false);
   protected readonly targetHours = signal(40);
@@ -193,12 +241,11 @@ export class WeekPage {
     effect(() => {
       const start = this.weekStart();
       if (!start || !this.valid()) return;
-      untracked(() => void this.store.load(start));
+      untracked(() => {
+        this.pinnedProject.set(null);
+        void this.store.load(start);
+      });
     });
-  }
-
-  protected thisWeek(): string {
-    return mondayOf(todayIso(this.now()));
   }
 
   protected reload(): void {
@@ -210,20 +257,25 @@ export class WeekPage {
     return formatMinutes(minutes);
   }
 
-  protected short(date: string): string {
-    return formatDateLong(date);
+  protected colorVars(projectId: string): ProjectColorVars {
+    return projectColorVars(this.projects.get(projectId)?.color);
   }
 
-  protected percent(minutes: number, total: number): number {
-    return total > 0 ? Math.min(100, Math.round((minutes / total) * 100)) : 0;
+  protected segmentStyle(projectId: string, minutes: number): Record<string, string | number> {
+    const highlighted = this.highlighted();
+    return {
+      ...this.colorVars(projectId),
+      '--m': minutes,
+      opacity: highlighted && highlighted !== projectId ? 0.22 : 1,
+    };
   }
 
-  protected name(projectId: string): string {
-    return this.projects.get(projectId)?.name ?? 'Unknown project';
+  protected rowStyle(row: ProjectRow): Record<string, string> {
+    return { ...this.colorVars(row.projectId), '--p': row.percent.toFixed(1) };
   }
 
-  protected color(projectId: string): string {
-    return this.projects.get(projectId)?.color ?? 'var(--color-text-muted)';
+  protected togglePin(projectId: string): void {
+    this.pinnedProject.update((current) => (current === projectId ? null : projectId));
   }
 
   protected startEditTarget(minutes: number): void {

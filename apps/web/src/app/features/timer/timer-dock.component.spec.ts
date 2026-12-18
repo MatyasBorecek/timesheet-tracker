@@ -5,7 +5,9 @@ import { Subject } from 'rxjs';
 import { Project, TimeEntry, TimerState, provideApiConfiguration } from '../../core/api/generated';
 import { StintEvent } from '../../core/realtime/events';
 import { RealtimeService } from '../../core/realtime/realtime.service';
+import { EntriesStore } from '../../stores/entries.store';
 import { ProjectsStore } from '../../stores/projects.store';
+import { ToastService } from '../../shared/ui/toast.service';
 import { TimerStore } from '../../stores/timer.store';
 import { TimerDockComponent } from './timer-dock.component';
 
@@ -105,6 +107,8 @@ describe('TimerDockComponent', () => {
       (b) => b.textContent?.trim() === label,
     )!;
   const message = () => root.querySelector('.msg');
+  const toasts = () => TestBed.inject(ToastService).toasts();
+  const lastToast = () => toasts().at(-1);
 
   async function pickProject(id: string): Promise<void> {
     project$().value = id;
@@ -208,41 +212,45 @@ describe('TimerDockComponent', () => {
       expect(note$().value).toBe('legacy');
     });
 
-    it('stops and reports the number of booked entries, merging them into the entries store', async () => {
+    it('stops and toasts the booked time, merging the entries into the entries store', async () => {
       await open(running());
       button('Stop').click();
       const stopped = expectReq('POST', '/api/v1/timer/stop');
       stopped.flush({ timer: { running: false }, entries: [entry('e1', 600), entry('e2', 630)] });
       await vi.waitFor(() => {
         fixture.detectChanges();
-        expect(message()?.textContent).toBe('Booked 2 entries.');
+        expect(lastToast()?.message).toBe('Booked 1 h to Alpha.');
       });
-      expect(message()?.classList.contains('fail')).toBe(false);
+      expect(lastToast()?.kind).toBe('live');
+      expect(message()).toBeNull();
+      expect(
+        TestBed.inject(EntriesStore)
+          .entries()
+          .map((e) => e.id),
+      ).toEqual(['e1', 'e2']);
       expect(root.querySelector('[role="timer"]')).toBeNull();
       expect(button('Start')).toBeDefined();
+      expect(project$().value).toBe('p1');
     });
 
-    it('uses the singular for one booked entry', async () => {
+    it('reports a single short entry in minutes', async () => {
       await open(running());
       button('Stop').click();
       expectReq('POST', '/api/v1/timer/stop').flush({
         timer: { running: false },
         entries: [entry('e1', 600)],
       });
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(message()?.textContent).toBe('Booked 1 entry.');
-      });
+      await vi.waitFor(() => expect(lastToast()?.message).toBe('Booked 30 min to Alpha.'));
     });
 
-    it('explains when a short timer booked nothing', async () => {
+    it('warns when a short timer booked nothing', async () => {
       await open(running());
       button('Stop').click();
       expectReq('POST', '/api/v1/timer/stop').flush({ timer: { running: false }, entries: [] });
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(message()?.textContent).toBe('Nothing booked: that time is already booked.');
-      });
+      await vi.waitFor(() =>
+        expect(lastToast()?.message).toBe('Nothing booked: that time is already booked.'),
+      );
+      expect(lastToast()?.kind).toBe('warn');
     });
 
     it('discards the timer', async () => {
@@ -251,9 +259,21 @@ describe('TimerDockComponent', () => {
       expectReq('DELETE', '/api/v1/timer').flush(null, { status: 204, statusText: 'No Content' });
       await vi.waitFor(() => {
         fixture.detectChanges();
-        expect(message()?.textContent).toBe('Timer discarded.');
+        expect(lastToast()?.message).toBe('Timer discarded.');
       });
       expect(root.querySelector('[role="timer"]')).toBeNull();
+    });
+
+    it('previews the booking with the 15-minute rounding rule', async () => {
+      const startedAt = new Date(T0 - 70 * 60_000);
+      await open(running({ startedAt: startedAt.toISOString() }));
+      const local = startedAt.getHours() * 60 + startedAt.getMinutes();
+      const start = Math.floor(local / 15) * 15;
+      const hhmm = (m: number) =>
+        `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      expect(root.querySelector('[data-testid="timer-booking"]')?.textContent?.trim()).toBe(
+        `→ books ${hhmm(start)}–${hhmm(start + 75)} · 1 h 15`,
+      );
     });
 
     it('disables Stop and Discard while a request is pending', async () => {
@@ -314,6 +334,72 @@ describe('TimerDockComponent', () => {
         fixture.detectChanges();
         expect(message()?.textContent).toContain('Update failed');
       });
+    });
+  });
+
+  describe('toggle (keyboard t) and retry', () => {
+    const toggle = () => (fixture.componentInstance as TimerDockComponent).toggle();
+
+    it('starts on the first active project when none is chosen, then stops', async () => {
+      await open();
+      const starting = toggle();
+      const req = expectReq('POST', '/api/v1/timer/start');
+      expect(req.request.body.projectId).toBe('p1');
+      req.flush(running());
+      await starting;
+      await settle();
+      expect(root.querySelector('[role="timer"]')).not.toBeNull();
+
+      const stopping = toggle();
+      expectReq('POST', '/api/v1/timer/stop').flush({ timer: { running: false }, entries: [] });
+      await stopping;
+      await settle();
+      expect(root.querySelector('[role="timer"]')).toBeNull();
+    });
+
+    it('starts on the chosen project', async () => {
+      await open();
+      await pickProject('p2');
+      void toggle();
+      const req = expectReq('POST', '/api/v1/timer/start');
+      expect(req.request.body.projectId).toBe('p2');
+      req.flush(running({ projectId: 'p2' }));
+      await settle();
+    });
+
+    it('warns instead of starting when there is no active project', async () => {
+      TestBed.inject(ProjectsStore).reset();
+      await open();
+      await toggle();
+      expect(lastToast()?.message).toBe('Create a project before starting the timer.');
+      http.expectNone('/api/v1/timer/start');
+    });
+
+    it('retries a failed start from the inline error', async () => {
+      await open();
+      await pickProject('p1');
+      button('Start').click();
+      const f = problem('INTERNAL', 500, 'Cannot start');
+      expectReq('POST', '/api/v1/timer/start').flush(f.body, f.opts);
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(button('Retry')).toBeDefined();
+      });
+      button('Retry').click();
+      expectReq('POST', '/api/v1/timer/start').flush(running());
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(root.querySelector('[role="timer"]')).not.toBeNull();
+      });
+      expect(message()).toBeNull();
+    });
+
+    it('starts from the note field with Enter', async () => {
+      await open();
+      await pickProject('p2');
+      note$().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      expectReq('POST', '/api/v1/timer/start').flush(running({ projectId: 'p2' }));
+      await settle();
     });
   });
 

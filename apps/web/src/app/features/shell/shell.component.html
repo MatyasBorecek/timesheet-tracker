@@ -1,0 +1,159 @@
+<a class="skip" href="#main" (click)="skipToMain($event)">Skip to content</a>
+
+<div class="app">
+  <nav class="rail" aria-label="Main">
+    <a class="logo" [routerLink]="['/day', today()]" aria-label="Stint — day view">
+      <app-logo />
+    </a>
+    @for (item of nav(); track item.label) {
+      <a
+        class="nav-i"
+        [routerLink]="item.link"
+        [attr.aria-current]="section() === item.match ? 'page' : null"
+        [attr.data-tip]="item.tip"
+      >
+        <app-icon [name]="item.icon" />
+        <span>{{ item.label }}</span>
+      </a>
+    }
+    <div class="sp"></div>
+    <button type="button" class="nav-i" data-tip="Shortcuts (?)" (click)="openHelp()">
+      <app-icon name="kbd" />
+      <span>Shortcuts</span>
+    </button>
+    <button type="button" class="nav-i" data-tip="Sign out" (click)="signOut()">
+      <app-icon name="logout" />
+      <span>Sign out</span>
+    </button>
+  </nav>
+
+  <div class="stage">
+    <header class="topbar">
+      <a class="logo brand" [routerLink]="['/day', today()]" aria-label="Stint — day view">
+        <app-logo />
+      </a>
+      <div class="grow"></div>
+      <span
+        class="chip status"
+        [class.live]="conn().kind === 'live'"
+        [class.warn]="conn().kind === 'warn'"
+        [class.bad]="conn().kind === 'bad'"
+        role="status"
+        data-testid="connection"
+      >
+        <i class="dot"></i><span>{{ conn().label }}</span>
+      </span>
+      <span class="who hide-sm">{{ auth.user()?.displayName }}</span>
+      <button
+        #userBtn
+        type="button"
+        class="avatar"
+        id="btn-user"
+        aria-haspopup="dialog"
+        [attr.aria-expanded]="menuOpen()"
+        aria-controls="account-menu"
+        aria-label="Account menu"
+        (click)="toggleMenu()"
+      >
+        {{ initials() }}
+      </button>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <router-outlet />
+    </main>
+  </div>
+</div>
+
+<nav class="tabbar" aria-label="Main">
+  @for (item of nav(); track item.label) {
+    <a
+      class="nav-i"
+      [routerLink]="item.link"
+      [attr.aria-current]="section() === item.match ? 'page' : null"
+    >
+      <app-icon [name]="item.icon" />
+      <span>{{ item.label }}</span>
+    </a>
+  }
+</nav>
+
+<app-timer-dock />
+
+@if (menuOpen()) {
+  <div
+    #menu
+    id="account-menu"
+    class="pop menu"
+    role="dialog"
+    aria-label="Account"
+    [style.top.px]="menuPos().top"
+    [style.right.px]="menuPos().right"
+    (keydown.escape)="closeMenu(true, $event)"
+  >
+    <div class="help menu-mail">{{ auth.user()?.email }}</div>
+    <hr />
+    <div class="eyebrow">Theme</div>
+    <div class="seg" role="radiogroup" aria-label="Theme">
+      @for (t of themes; track t.value) {
+        <button
+          type="button"
+          role="radio"
+          [attr.aria-checked]="theme.pref() === t.value"
+          [attr.tabindex]="theme.pref() === t.value ? 0 : -1"
+          [attr.data-theme-set]="t.value"
+          (click)="setTheme(t.value)"
+          (keydown)="onThemeKey($event)"
+        >
+          <app-icon [name]="t.icon" [size]="16" />{{ t.label }}
+        </button>
+      }
+    </div>
+    <hr />
+    <button type="button" class="mi" (click)="closeMenu(false); openHelp()">
+      <app-icon name="kbd" [size]="18" />Keyboard shortcuts
+    </button>
+    <button type="button" class="mi" (click)="signOut()">
+      <app-icon name="logout" [size]="18" />Sign out
+    </button>
+  </div>
+}
+
+<app-dialog heading="Shortcuts" [open]="helpOpen()" (closed)="helpOpen.set(false)">
+  <div class="help-keys">
+    <div>
+      <div class="eyebrow">Everywhere</div>
+      @for (row of globalKeys; track row.what) {
+        <div class="kv">
+          <span>{{ row.what }}</span>
+          <span>
+            @for (k of row.keys; track $index) {
+              <kbd class="k">{{ k }}</kbd>
+            }
+          </span>
+        </div>
+      }
+    </div>
+    <div>
+      <div class="eyebrow">Day grid (focus the grid first)</div>
+      @for (row of gridKeys; track row.what) {
+        <div class="kv">
+          <span>{{ row.what }}</span>
+          <span>
+            @for (k of row.keys; track $index) {
+              <kbd class="k">{{ k }}</kbd>
+            }
+          </span>
+        </div>
+      }
+    </div>
+  </div>
+  <div dlg-footer class="dlg-f">
+    <button type="button" class="st-btn primary" (click)="helpOpen.set(false)">Done</button>
+  </div>
+</app-dialog>
+
+<app-toast-host />
+<div class="sr" role="status" aria-live="polite" data-testid="announcer">
+  {{ announcer.message() }}
+</div>

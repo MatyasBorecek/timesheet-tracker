@@ -76,12 +76,34 @@ describe('LoginPage', () => {
     expect(root.querySelector('a[href="/register"]')).not.toBeNull();
   });
 
+  it('toggles password visibility with an accessible pressed button', async () => {
+    const toggle = root.querySelector<HTMLButtonElement>('.pwrap button')!;
+    expect(toggle.getAttribute('aria-label')).toBe('Show characters');
+    expect(input('password').type).toBe('password');
+
+    toggle.click();
+    await settle();
+
+    expect(toggle.getAttribute('aria-label')).toBe('Show characters');
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(input('password').type).toBe('text');
+  });
+
+  it('marks invalid fields and links them to their error message', async () => {
+    submitButton().click();
+    await settle();
+
+    expect(input('email').getAttribute('aria-invalid')).toBe('true');
+    expect(input('email').getAttribute('aria-describedby')).toBe('email-err');
+    expect(root.querySelector('#email-err')?.textContent).toBe('Enter your email.');
+  });
+
   it('does not send a request and shows field errors when the form is empty', async () => {
     submitButton().click();
     await settle();
 
     http.expectNone('/api/v1/auth/login');
-    const errors = Array.from(root.querySelectorAll('.field-error')).map((e) => e.textContent);
+    const errors = Array.from(root.querySelectorAll('.err')).map((e) => e.textContent);
     expect(errors).toEqual(['Enter your email.', 'Enter your password.']);
   });
 
@@ -91,7 +113,7 @@ describe('LoginPage', () => {
     await settle();
 
     http.expectNone('/api/v1/auth/login');
-    expect(root.querySelector('.field-error')?.textContent).toBe('Enter a valid email.');
+    expect(root.querySelector('.err')?.textContent).toBe('Enter a valid email.');
   });
 
   it('shows a friendly message on INVALID_CREDENTIALS', async () => {

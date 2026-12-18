@@ -71,7 +71,7 @@ describe('RegisterPage', () => {
   }
 
   const fieldErrors = (): string[] =>
-    Array.from(root.querySelectorAll('.field-error')).map((e) => e.textContent?.trim() ?? '');
+    Array.from(root.querySelectorAll('.err')).map((e) => e.textContent?.trim() ?? '');
 
   it('does not send a request for an empty form', async () => {
     submitButton().click();
@@ -119,7 +119,7 @@ describe('RegisterPage', () => {
     await settle();
 
     expect(fieldErrors()).toEqual(['This email is already registered.']);
-    expect(root.querySelector('.alert')).toBeNull();
+    expect(root.querySelector('.banner')).toBeNull();
     expect(navigateByUrl).not.toHaveBeenCalled();
   });
 

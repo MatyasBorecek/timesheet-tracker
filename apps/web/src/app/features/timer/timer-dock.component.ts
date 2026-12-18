@@ -1,137 +1,267 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { toApiError } from '../../core/api/api-error';
+import { formatClock, formatDuration, minuteToTime } from '../../shared/dates';
+import { projectColorVars } from '../../shared/project-color';
+import { Announcer } from '../../shared/ui/announcer.service';
+import { IconComponent } from '../../shared/ui/icon.component';
+import { ToastService } from '../../shared/ui/toast.service';
 import { ProjectsStore } from '../../stores/projects.store';
 import { TimerStore } from '../../stores/timer.store';
-import { formatClock } from '../../shared/dates';
 
-/** Global timer control: always visible, works from every screen. */
+/** Codes where the store already reloaded the server's state, so retrying makes no sense. */
+const STATE_CONFLICTS = ['TIMER_ALREADY_RUNNING', 'TIMER_NOT_RUNNING'] as const;
+
+/**
+ * Global timer control, floating above the tab bar / at the bottom of the content. Mirrors the
+ * TimerStore, which the realtime hub and other tabs keep in sync.
+ */
 @Component({
   selector: 'app-timer-dock',
-  imports: [FormsModule],
+  imports: [FormsModule, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="dock" aria-label="Timer">
-      @if (timer.running()) {
-        <span class="mono clock" role="timer" aria-live="off">{{ clock() }}</span>
-        <label class="sr-only" for="dock-project">Timer project</label>
-        <select
-          id="dock-project"
-          [ngModel]="timer.state().projectId"
-          (ngModelChange)="changeProject($event)"
-          [disabled]="timer.busy()"
-        >
-          @for (project of projectChoices(); track project.id) {
-            <option [value]="project.id">{{ project.name }}</option>
-          }
-        </select>
-        <label class="sr-only" for="dock-note">Timer note</label>
-        <input
-          id="dock-note"
-          class="note"
-          placeholder="Note"
-          maxlength="500"
-          [ngModel]="timer.state().note ?? ''"
-          (change)="changeNote($event)"
-          [ngModelOptions]="{ standalone: true }"
-        />
-        <button class="btn primary" type="button" (click)="stop()" [disabled]="timer.busy()">
-          Stop
-        </button>
-        <button class="btn danger" type="button" (click)="discard()" [disabled]="timer.busy()">
-          Discard
-        </button>
-      } @else {
-        <label class="sr-only" for="dock-project">Project</label>
-        <select id="dock-project" [(ngModel)]="selectedProject" [disabled]="timer.busy()">
-          <option value="">Choose project…</option>
-          @for (project of projects.active(); track project.id) {
-            <option [value]="project.id">{{ project.name }}</option>
-          }
-        </select>
-        <label class="sr-only" for="dock-note">Note</label>
-        <input
-          id="dock-note"
-          class="note"
-          placeholder="What are you working on?"
-          maxlength="500"
-          [(ngModel)]="note"
-        />
-        <button
-          class="btn primary"
-          type="button"
-          (click)="start()"
-          [disabled]="timer.busy() || !selectedProject()"
-        >
-          Start
-        </button>
-      }
+    <div class="dockwrap">
       @if (message(); as text) {
-        <span class="msg" [class.fail]="failed()" role="status">{{ text }}</span>
+        <p class="msg fail dock-msg" role="alert">
+          <app-icon name="alert" [size]="16" />
+          <span>{{ text }}</span>
+          @if (retry()) {
+            <button class="st-btn sm ghost" type="button" (click)="runRetry()">Retry</button>
+          }
+          <button class="st-btn sm ghost icon" type="button" aria-label="Dismiss" (click)="clear()">
+            <app-icon name="x" [size]="16" />
+          </button>
+        </p>
       }
-    </section>
-  `,
-  styles: `
-    .dock {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      padding: var(--space-2) var(--space-4);
-      background: var(--color-surface-muted);
-      border-bottom: 1px solid var(--color-border);
-    }
-    .clock {
-      font-size: 1.25rem;
-      min-width: 5.5rem;
-    }
-    .note {
-      flex: 1;
-    }
-    .msg.fail {
-      color: var(--color-danger);
-    }
+      <section
+        class="dock"
+        aria-label="Timer"
+        [attr.data-running]="timer.running()"
+        [attr.aria-busy]="timer.busy()"
+      >
+        <i class="pulse" aria-hidden="true"></i>
+        @if (timer.running()) {
+          <div class="who">
+            <div class="l1">
+              <i [style]="runningColor()" aria-hidden="true"></i>
+              <label class="sr" for="dock-project">Timer project</label>
+              <select
+                id="dock-project"
+                class="proj-edit"
+                [ngModel]="timer.state().projectId"
+                (ngModelChange)="changeProject($event)"
+                [disabled]="timer.busy()"
+              >
+                @for (project of projectChoices(); track project.id) {
+                  <option [value]="project.id">
+                    {{ project.name }}{{ project.clientName ? ' · ' + project.clientName : '' }}
+                  </option>
+                }
+              </select>
+              @if (booking(); as text) {
+                <span class="bk" data-testid="timer-booking">{{ text }}</span>
+              }
+            </div>
+            <div class="l2">
+              <label class="sr" for="dock-note">Timer note</label>
+              <input
+                id="dock-note"
+                class="note-edit"
+                placeholder="Add a note…"
+                maxlength="500"
+                autocomplete="off"
+                [ngModel]="timer.state().note ?? ''"
+                (change)="changeNote($event)"
+                [ngModelOptions]="{ standalone: true }"
+              />
+            </div>
+          </div>
+          <div class="clock" role="timer" aria-live="off" [attr.aria-label]="'Elapsed ' + clock()">
+            @for (ch of digits(); track $index + ':' + ch) {
+              @if (ch === ':') {
+                <span class="c">:</span>
+              } @else {
+                <span class="d" [class.s]="$index > 5" [class.tick]="$index > 5">{{ ch }}</span>
+              }
+            }
+          </div>
+          <div class="actions">
+            <button
+              class="st-btn ghost icon"
+              type="button"
+              title="Discard timer"
+              (click)="discard()"
+              [disabled]="timer.busy()"
+            >
+              <app-icon name="trash" [size]="18" /><span class="sr">Discard</span>
+            </button>
+            <button
+              class="st-btn danger lg"
+              type="button"
+              (click)="stop()"
+              [disabled]="timer.busy()"
+            >
+              <app-icon name="stop" [size]="16" />Stop
+            </button>
+          </div>
+          <i class="tail" aria-hidden="true"></i>
+        } @else {
+          <div class="sel">
+            <label class="sr" for="dock-project">Project</label>
+            <select
+              id="dock-project"
+              class="st-select"
+              [(ngModel)]="selectedProject"
+              [disabled]="timer.busy()"
+            >
+              <option value="">Choose project…</option>
+              @for (project of projects.active(); track project.id) {
+                <option [value]="project.id">{{ project.name }}</option>
+              }
+            </select>
+          </div>
+          <div class="note">
+            <label class="sr" for="dock-note">Note</label>
+            <input
+              id="dock-note"
+              class="st-input"
+              placeholder="What are you working on?"
+              maxlength="500"
+              autocomplete="off"
+              [(ngModel)]="note"
+              (keydown.enter)="startFromNote()"
+            />
+          </div>
+          <div class="clock" aria-hidden="true">
+            <span class="d">0</span><span class="d">0</span><span class="c">:</span
+            ><span class="d">0</span><span class="d">0</span><span class="c">:</span
+            ><span class="d s">0</span><span class="d s">0</span>
+          </div>
+          <div class="actions">
+            <button
+              class="st-btn live lg"
+              type="button"
+              (click)="start()"
+              [disabled]="timer.busy() || !selectedProject()"
+            >
+              <app-icon name="play" [size]="16" />Start
+            </button>
+          </div>
+        }
+      </section>
+    </div>
   `,
 })
 export class TimerDockComponent {
   protected readonly timer = inject(TimerStore);
   protected readonly projects = inject(ProjectsStore);
+  private readonly toasts = inject(ToastService);
+  private readonly announcer = inject(Announcer);
 
   protected readonly selectedProject = signal('');
   protected readonly note = signal('');
   protected readonly message = signal<string | null>(null);
-  protected readonly failed = signal(false);
+  protected readonly retry = signal<(() => Promise<void>) | null>(null);
+  /** The project used last, so `t` can restart without picking one again. */
+  private readonly lastProject = signal('');
 
   protected readonly clock = computed(() => formatClock(this.timer.elapsedSeconds()));
+  protected readonly digits = computed(() => this.clock().split(''));
+
   /** Active projects plus the running timer's project even if it was archived since. */
   protected readonly projectChoices = computed(() => {
     const running = this.timer.state().projectId;
     return this.projects.items().filter((p) => !p.archived || p.id === running);
   });
 
+  protected readonly runningColor = computed(() => {
+    const id = this.timer.state().projectId;
+    return projectColorVars(id ? this.projects.get(id)?.color : null);
+  });
+
+  /**
+   * "→ books 09:00–10:15 · 1 h 15": the server's rounding rule (start floored to the grid,
+   * elapsed rounded to the nearest 15 minutes, at least one slot). Slots already booked are
+   * skipped on stop, so this is a preview, not a promise.
+   */
+  protected readonly booking = computed(() => {
+    const { startedAt } = this.timer.state();
+    if (!startedAt) return null;
+    const started = new Date(startedAt);
+    if (Number.isNaN(started.getTime())) return null;
+    const start = Math.floor((started.getHours() * 60 + started.getMinutes()) / 15) * 15;
+    const elapsed = this.timer.elapsedSeconds() / 60;
+    const duration = Math.max(15, Math.floor(elapsed / 15 + 0.5) * 15);
+    const end = start + duration;
+    const endLabel = minuteToTime(end > 1440 ? end % 1440 : end);
+    return `→ books ${minuteToTime(start)}–${endLabel} · ${formatDuration(duration)}`;
+  });
+
+  /** Keyboard `t`: stop when running, otherwise start on the chosen or last used project. */
+  toggle(): Promise<void> {
+    if (this.timer.busy()) return Promise.resolve();
+    if (this.timer.running()) return this.stop();
+    const active = this.projects.active();
+    const usable = (id: string): boolean => !!id && active.some((p) => p.id === id);
+    const projectId = [this.selectedProject(), this.lastProject(), active[0]?.id ?? ''].find(
+      usable,
+    );
+    if (!projectId) {
+      this.toasts.warn('Create a project before starting the timer.');
+      return Promise.resolve();
+    }
+    this.selectedProject.set(projectId);
+    return this.start();
+  }
+
   protected start(): Promise<void> {
-    return this.act(async () => {
-      await this.timer.start(this.selectedProject(), this.note());
-      this.note.set('');
-      this.message.set(null);
-    });
+    const projectId = this.selectedProject();
+    if (!projectId) return Promise.resolve();
+    return this.act(
+      async () => {
+        await this.timer.start(projectId, this.note());
+        this.lastProject.set(projectId);
+        this.note.set('');
+        this.announcer.say(`Timer started on ${this.projectName(projectId)}.`);
+      },
+      () => this.start(),
+    );
+  }
+
+  protected startFromNote(): void {
+    if (!this.timer.busy() && this.selectedProject()) void this.start();
   }
 
   protected stop(): Promise<void> {
-    return this.act(async () => {
-      const { entries } = await this.timer.stop();
-      this.message.set(
-        entries.length === 0
-          ? 'Nothing booked: that time is already booked.'
-          : `Booked ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}.`,
-      );
-    });
+    return this.act(
+      async () => {
+        const projectId = this.timer.state().projectId;
+        const { entries } = await this.timer.stop();
+        if (projectId) {
+          this.lastProject.set(projectId);
+          this.selectedProject.set(projectId);
+        }
+        if (entries.length === 0) {
+          this.toasts.warn('Nothing booked: that time is already booked.');
+          return;
+        }
+        const total = entries.reduce((sum, e) => sum + e.durationMinutes, 0);
+        const name = projectId ? this.projectName(projectId) : 'the project';
+        this.toasts.success(`Booked ${formatDuration(total)} to ${name}.`);
+      },
+      () => this.stop(),
+    );
   }
 
   protected discard(): Promise<void> {
-    return this.act(async () => {
-      await this.timer.discard();
-      this.message.set('Timer discarded.');
-    });
+    return this.act(
+      async () => {
+        await this.timer.discard();
+        this.toasts.show('Timer discarded.');
+      },
+      () => this.discard(),
+    );
   }
 
   protected changeProject(projectId: string): Promise<void> {
@@ -143,13 +273,30 @@ export class TimerDockComponent {
     return this.act(() => this.timer.update({ note }));
   }
 
-  private async act(action: () => Promise<void>): Promise<void> {
-    this.failed.set(false);
+  protected runRetry(): void {
+    const again = this.retry();
+    this.clear();
+    if (again) void again();
+  }
+
+  protected clear(): void {
+    this.message.set(null);
+    this.retry.set(null);
+  }
+
+  private projectName(id: string): string {
+    return this.projects.get(id)?.name ?? 'the project';
+  }
+
+  private async act(action: () => Promise<void>, again?: () => Promise<void>): Promise<void> {
+    this.clear();
     try {
       await action();
     } catch (error) {
-      this.failed.set(true);
-      this.message.set(toApiError(error).userMessage);
+      const apiError = toApiError(error);
+      this.message.set(apiError.userMessage);
+      const conflict = STATE_CONFLICTS.some((code) => apiError.hasCode(code));
+      this.retry.set(again && !conflict ? again : null);
     }
   }
 }

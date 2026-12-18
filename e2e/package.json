@@ -1,0 +1,17 @@
+{
+  "name": "stint-e2e",
+  "private": true,
+  "description": "Playwright end-to-end tests for Stint. Run against a running stack (docker compose up --build).",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "report": "playwright show-report",
+    "typecheck": "tsc --noEmit",
+    "install:browsers": "playwright install --with-deps chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "~1.54.2",
+    "@types/node": "^24.0.0",
+    "typescript": "~5.9.2"
+  }
+}

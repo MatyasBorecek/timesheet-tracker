@@ -1,125 +1,331 @@
-<main class="page">
-  @if (validDate(); as day) {
-    <header class="row head">
-      <h1>{{ title() }}</h1>
-      <span class="spacer"></span>
-      <a class="btn small" [routerLink]="['/day', prev()]" aria-label="Previous day">‹</a>
-      <a class="btn small" [routerLink]="['/day', today()]">Today</a>
-      <a class="btn small" [routerLink]="['/day', next()]" aria-label="Next day">›</a>
-      <input type="date" aria-label="Go to date" [value]="day" (change)="goTo($event)" />
+@if (validDate(); as day) {
+  <div class="page">
+    <header class="page-head">
+      <div>
+        <p class="eyebrow">
+          {{ weekday() }} · Week {{ isoWeek() }}
+          @if (isToday()) {
+            · Today
+          }
+        </p>
+        <h1 class="h1">{{ title() }}</h1>
+      </div>
+      <nav class="daynav" aria-label="Day navigation">
+        <a class="st-btn icon ghost" [routerLink]="['/day', prev()]" aria-label="Previous day">
+          <app-icon name="cl" />
+        </a>
+        <a
+          class="st-btn sm ghost"
+          [routerLink]="['/day', todayDate()]"
+          [attr.aria-disabled]="isToday() || null"
+        >
+          Today
+        </a>
+        <a class="st-btn icon ghost" [routerLink]="['/day', next()]" aria-label="Next day">
+          <app-icon name="cr" />
+        </a>
+        <input
+          class="st-input datepick"
+          type="date"
+          aria-label="Go to date"
+          [value]="day"
+          (change)="goTo($event)"
+        />
+      </nav>
     </header>
 
+    <nav class="weekstrip" aria-label="Days of this week">
+      @for (d of week(); track d.date) {
+        <a
+          class="wd"
+          [routerLink]="['/day', d.date]"
+          [attr.aria-current]="d.date === day ? 'page' : null"
+          [attr.data-today]="d.isToday || null"
+          [attr.aria-label]="d.label"
+        >
+          <span class="t">{{ d.weekday }}</span>
+          <span class="n">{{ d.day }}</span>
+          <span class="t">{{ d.total }}</span>
+          <span class="tick" [style.--o]="d.progress"></span>
+        </a>
+      }
+    </nav>
+
     @if (projects.loaded() && projects.active().length === 0) {
-      <div class="alert info" role="status">
-        You have no active projects yet. <a routerLink="/projects">Create a project</a> to start
-        booking time.
-      </div>
+      <section class="card noproj" role="status">
+        <app-icon name="folder" />
+        <div>
+          <h2 class="card-h">No projects yet</h2>
+          <p class="help">
+            Time is booked against a project. <a routerLink="/projects">Create a project</a> to
+            start painting.
+          </p>
+        </div>
+      </section>
     } @else {
-      <div class="row tools">
-        <label for="paint-project">Paint with</label>
+      <div class="brush" role="toolbar" aria-label="Brush">
+        <label class="lbl" for="paint-project">Paint with</label>
         <select
           id="paint-project"
+          class="st-select"
           [value]="activeProjectId() ?? ''"
-          (change)="selectProject($event)"
+          (change)="onProjectSelect($event)"
         >
-          @for (project of projects.active(); track project.id) {
-            <option [value]="project.id">{{ project.name }}</option>
+          @for (p of projects.active(); track p.id) {
+            <option [value]="p.id" [selected]="p.id === activeProjectId()">{{ p.name }}</option>
           }
         </select>
-        <span class="muted">Drag over free slots, or use the keyboard (see below).</span>
-        <span class="spacer"></span>
-        <strong class="mono" data-testid="day-total">{{ total() }} h</strong>
+        <span class="sepv hide-sm" aria-hidden="true"></span>
+        @for (p of quickProjects(); track p.id; let i = $index) {
+          <button
+            type="button"
+            class="chip hide-sm"
+            [style]="colorVars(p.id)"
+            [attr.aria-pressed]="tool() === 'paint' && p.id === activeProjectId()"
+            [attr.aria-keyshortcuts]="'' + (i + 1)"
+            (click)="selectProject(p.id)"
+          >
+            <span class="dot" aria-hidden="true"></span>{{ p.name
+            }}<kbd aria-hidden="true">{{ i + 1 }}</kbd>
+          </button>
+        }
+        <button
+          type="button"
+          class="chip eraser"
+          [attr.aria-pressed]="tool() === 'erase'"
+          aria-keyshortcuts="0"
+          (click)="toggleEraser()"
+        >
+          <app-icon name="eraser" [size]="16" />Erase<kbd aria-hidden="true">0</kbd>
+        </button>
+        <button
+          type="button"
+          class="chip only-m"
+          [attr.aria-pressed]="paintMode()"
+          (click)="paintMode.set(!paintMode())"
+        >
+          <app-icon name="brush" [size]="16" />Touch paint
+        </button>
       </div>
     }
 
     @if (entries.error(); as error) {
-      <div class="alert error" role="alert">
-        Could not load entries: {{ error.userMessage }}
-        <button class="btn small" type="button" (click)="entries.reload()">Retry</button>
-      </div>
-    }
-    @if (actionError(); as message) {
-      <div class="alert error" role="alert">
-        {{ message }}
-        <button class="btn small" type="button" (click)="actionError.set(null)">Dismiss</button>
-      </div>
+      <section class="banner" role="alert">
+        <app-icon name="alert" />
+        <div>
+          <h3>Couldn’t load this day</h3>
+          <p>{{ error.userMessage }}</p>
+        </div>
+        <button type="button" class="st-btn sm" (click)="entries.reload()">Retry</button>
+      </section>
     }
 
-    @if (editing(); as entry) {
-      <app-entry-editor [entry]="entry" (closed)="closeEditor()" />
-    }
+    <div class="daygrid">
+      <section class="card gridcard" aria-label="Time grid">
+        <div class="gridscroll" #scroller>
+          <div class="ginner">
+            <div class="hours" aria-hidden="true">
+              @for (h of hours; track h) {
+                @if (h > 0) {
+                  <span [style.top.%]="(h / 24) * 100" [class.cur]="h === cursorHour()">{{
+                    hourLabel(h)
+                  }}</span>
+                }
+              }
+            </div>
+            <div
+              #body
+              class="gbody column"
+              role="group"
+              tabindex="0"
+              aria-label="Day grid, 15-minute slots. Arrow keys move, Enter starts and ends a selection, 1 to 9 pick a project, 0 toggles the eraser."
+              aria-describedby="grid-status"
+              [class.paint-on]="paintMode()"
+              [class.erasing]="tool() === 'erase'"
+              [class.disabled]="entries.loading() && dayEntries().length === 0"
+              (pointerdown)="onGridPointerDown($event, body)"
+              (pointermove)="onGridPointerMove($event, body)"
+              (pointerup)="onGridPointerUp($event, body)"
+              (pointercancel)="cancelAll()"
+              (pointerleave)="hoverSlot.set(null)"
+              (keydown)="onKeydown($event)"
+              (blur)="cancelAll()"
+            >
+              <div class="off" style="top: 0; height: 25%" aria-hidden="true"></div>
+              <div class="off" style="top: 91.6667%; height: 8.3333%" aria-hidden="true"></div>
 
-    @if (!entries.loading() && !entries.error() && dayEntries().length === 0) {
-      <p class="empty" data-testid="day-empty">
-        Nothing booked on this day yet. Drag on the grid to add time.
-      </p>
-    }
+              @if (hoverSlot(); as slot) {
+                @if (!selection()) {
+                  <div class="hov on" aria-hidden="true" [style.top.%]="(slot / slotCount) * 100">
+                    <b>{{ time(slot * 15) }}</b>
+                  </div>
+                }
+              }
 
-    <div class="grid" [class.loading]="entries.loading()">
-      @for (hour of hours; track hour) {
-        <span class="hour mono" [style.top.%]="(hour * 4 * 100) / 96">{{ hourLabel(hour) }}</span>
-      }
-      <div
-        #column
-        class="column"
-        role="group"
-        tabindex="0"
-        aria-label="Day grid, 15-minute slots. Arrow keys move, Enter starts and commits a range, Escape cancels."
-        (pointerdown)="onPointerDown($event, column)"
-        (pointermove)="onPointerMove($event, column)"
-        (pointerup)="onPointerUp($event, column)"
-        (pointercancel)="paint.cancel()"
-        (keydown)="onKeydown($event)"
-        (blur)="paint.cancel()"
-      >
-        @for (entry of dayEntries(); track entry.id) {
-          <button
-            type="button"
-            class="entry"
-            [class.pending]="isPending(entry)"
-            [style.top.%]="layout(entry).topPct"
-            [style.height.%]="layout(entry).heightPct"
-            [style.background]="colorOf(entry.projectId)"
-            [attr.aria-label]="entryLabel(entry)"
-            (click)="openEditor(entry)"
-            (keydown.delete)="removeEntry(entry, $event)"
-          >
-            <span class="entry-name">{{ projectName(entry.projectId) }}</span>
-            <span class="entry-time mono">{{ timeSpan(entry) }}</span>
-            @if (entry.note) {
-              <span class="entry-note">{{ entry.note }}</span>
-            }
-          </button>
-        }
-        @if (paint.preview(); as range) {
-          <div
-            class="preview"
-            aria-hidden="true"
-            [style.top.%]="layout(range).topPct"
-            [style.height.%]="layout(range).heightPct"
-            [style.background]="colorOf(activeProjectId())"
-          >
-            <span class="mono">{{ rangeLabel(range) }}</span>
+              @if (entries.loading() && dayEntries().length === 0) {
+                <div class="skel gskel" style="--s: 540; --d: 90" aria-hidden="true"></div>
+                <div class="skel gskel" style="--s: 690; --d: 60" aria-hidden="true"></div>
+                <div class="skel gskel" style="--s: 810; --d: 120" aria-hidden="true"></div>
+              }
+
+              @for (entry of dayEntries(); track entry.id) {
+                <button
+                  type="button"
+                  class="ent entry"
+                  [class.pending]="isPending(entry)"
+                  [class.sel-on]="editing()?.id === entry.id"
+                  [class.fresh]="freshId() === entry.id"
+                  [class.dragging]="dragPreview()?.id === entry.id"
+                  [style]="entryStyle(entry)"
+                  [attr.aria-label]="entryLabel(entry)"
+                  [attr.aria-disabled]="isPending(entry) || null"
+                  (pointerdown)="onEntryPointerDown($event, entry, body, 'move')"
+                  (click)="openEditor(entry)"
+                  (keydown.delete)="removeEntry(entry, $event)"
+                  (keydown.backspace)="removeEntry(entry, $event)"
+                >
+                  <span
+                    class="hd t"
+                    aria-hidden="true"
+                    (pointerdown)="onEntryPointerDown($event, entry, body, 'start')"
+                  ></span>
+                  <span class="in" aria-hidden="true">
+                    <b>{{ projectName(entry.projectId) }}</b>
+                    <span class="m">{{ timeSpan(entry) }} · {{ entryDuration(entry) }}</span>
+                    @if (entry.note) {
+                      <span class="nt">{{ entry.note }}</span>
+                    }
+                  </span>
+                  <span
+                    class="hd b"
+                    aria-hidden="true"
+                    (pointerdown)="onEntryPointerDown($event, entry, body, 'end')"
+                  ></span>
+                </button>
+              }
+
+              @if (runBlock(); as run) {
+                <div
+                  class="runblock"
+                  aria-hidden="true"
+                  [style]="run.vars"
+                  [style.--s]="run.s"
+                  [style.--d]="run.d"
+                >
+                  <span>{{ run.label }}</span><i></i>
+                </div>
+              }
+
+              @if (selection(); as sel) {
+                <div
+                  class="selbox preview"
+                  aria-hidden="true"
+                  [class.erase]="sel.erase"
+                  [class.flash]="blocked()"
+                  [style]="rangeStyle(sel.range)"
+                >
+                  <span class="badge"
+                    ><strong>{{ sel.duration }}</strong
+                    ><span>{{ sel.label }}</span></span
+                  >
+                </div>
+              }
+
+              <div
+                #cursorEl
+                class="kc"
+                aria-hidden="true"
+                [style.top.%]="(cursor() / slotCount) * 100"
+              ></div>
+
+              @if (nowMinute(); as m) {
+                <div class="now" aria-hidden="true" [style.--m]="m">
+                  <b>{{ time(m) }}</b>
+                </div>
+              }
+
+              @if (
+                !entries.loading() && !entries.error() && dayEntries().length === 0 && !selection()
+              ) {
+                <div class="ghost-empty" data-testid="day-empty">
+                  <span class="glyph" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <p>
+                    Nothing booked on this day yet. Drag on the grid, or focus it and press Enter,
+                    to add time.
+                  </p>
+                </div>
+              }
+            </div>
           </div>
+        </div>
+      </section>
+
+      <aside class="side" aria-label="Day summary">
+        @if (editing(); as entry) {
+          <app-entry-editor [entry]="entry" (closed)="closeEditor()" />
         }
-        <div
-          class="cursor"
-          aria-hidden="true"
-          #cursorEl
-          [style.top.%]="layout(cursorRange()).topPct"
-          [style.height.%]="layout(cursorRange()).heightPct"
-        ></div>
+
+        <section class="card hero">
+          <h2 class="card-h">Booked</h2>
+          <p class="display big" aria-hidden="true">
+            {{ totalParts().h }}<small>h</small> {{ totalParts().m }}<small>m</small>
+          </p>
+          <p class="help">
+            <strong class="num" data-testid="day-total">{{ total() }}</strong>
+            of {{ goalLabel() }} goal
+          </p>
+          <div class="meter" aria-hidden="true" [class.done]="goalReached()">
+            @for (on of meter(); track $index) {
+              <i [class.on]="on"></i>
+            }
+          </div>
+          <p class="help">{{ pace() }}</p>
+        </section>
+
+        <section class="card">
+          <h2 class="card-h">By project</h2>
+          @if (byProject().length) {
+            <ul class="rows">
+              @for (row of byProject(); track row.id) {
+                <li class="row" [style]="row.vars">
+                  <i aria-hidden="true"></i><span>{{ row.name }}</span
+                  ><span class="v num">{{ row.value }}</span>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="help">No time booked yet.</p>
+          }
+        </section>
+
+        @if (gaps().length) {
+          <section class="card">
+            <h2 class="card-h">Gaps</h2>
+            <dl class="kv">
+              @for (gap of gaps(); track gap.label) {
+                <dt class="num">{{ gap.label }}</dt>
+                <dd>{{ gap.duration }}</dd>
+              }
+            </dl>
+          </section>
+        }
+      </aside>
+    </div>
+
+    <p id="grid-status" class="sr-only" role="status">{{ cursorAnnouncement() }}</p>
+  </div>
+} @else {
+  <div class="page">
+    <section class="banner" role="alert" data-testid="day-invalid">
+      <app-icon name="alert" />
+      <div>
+        <h3>Not a valid date</h3>
+        <p>
+          “<code>{{ date() }}</code
+          >” is not a date in the form YYYY-MM-DD.
+        </p>
       </div>
-    </div>
-    <p class="sr-only" role="status" aria-live="polite">{{ cursorAnnouncement() }}</p>
-    <p class="muted hint">
-      Keyboard: focus the grid, ↑/↓ move, Enter starts a range and commits it, Shift+↑/↓ extends,
-      Esc cancels. Focus an entry and press Enter to edit or Delete to remove it.
-    </p>
-  } @else {
-    <div class="empty" role="alert" data-testid="day-invalid">
-      <p>“{{ date() }}” is not a valid date.</p>
-      <a class="btn" [routerLink]="['/day', today()]">Go to today</a>
-    </div>
-  }
-</main>
+      <a class="st-btn sm" [routerLink]="['/day', todayDate()]">Go to today</a>
+    </section>
+  </div>
+}

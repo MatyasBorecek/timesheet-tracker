@@ -7,6 +7,8 @@ import { Project, TimeEntry, provideApiConfiguration } from '../../core/api/gene
 import { StintEvent } from '../../core/realtime/events';
 import { RealtimeService } from '../../core/realtime/realtime.service';
 import { NOW } from '../../core/time/now';
+import { addDays, mondayOf } from '../../shared/dates';
+import { ToastService } from '../../shared/ui/toast.service';
 import { ProjectsStore } from '../../stores/projects.store';
 import { DayPage } from './day.page';
 
@@ -84,8 +86,9 @@ describe('DayPage', () => {
     fixture.detectChanges();
     if (entries) {
       const req = expectReq('GET', '/api/v1/entries');
-      expect(req.request.params.get('from')).toBe(date);
-      expect(req.request.params.get('to')).toBe(date);
+      // The whole week is loaded: the week strip shows a total per day.
+      expect(req.request.params.get('from')).toBe(mondayOf(date));
+      expect(req.request.params.get('to')).toBe(addDays(mondayOf(date), 6));
       req.flush(entries);
     }
     await settle();
@@ -94,7 +97,12 @@ describe('DayPage', () => {
   const grid = (): HTMLElement => root.querySelector<HTMLElement>('[role="group"].column')!;
   const entryButtons = (): HTMLButtonElement[] =>
     Array.from(root.querySelectorAll<HTMLButtonElement>('button.entry'));
-  const total = (): string => root.querySelector('[data-testid="day-total"]')?.textContent ?? '';
+  const total = (): string =>
+    root.querySelector('[data-testid="day-total"]')?.textContent?.trim() ?? '';
+  const toasts = (): string[] =>
+    TestBed.inject(ToastService)
+      .toasts()
+      .map((t) => t.message);
 
   function press(target: HTMLElement, key: string, init: KeyboardEventInit = {}): void {
     target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...init }));
@@ -124,8 +132,9 @@ describe('DayPage', () => {
       await open(DAY, [entry('a', 720, 120)]); // 12:00-14:00
 
       const style = entryButtons()[0].style;
-      expect(style.top).toBe('50%');
-      expect(parseFloat(style.height)).toBeCloseTo(8.3333, 3);
+      expect(style.getPropertyValue('--s')).toBe('720');
+      expect(style.getPropertyValue('--d')).toBe('120');
+      expect(style.getPropertyValue('--c')).toBe('#336699');
     });
 
     it('shows only entries of the requested date', async () => {
@@ -167,8 +176,8 @@ describe('DayPage', () => {
     it('hints at creating a project when there are no active projects', async () => {
       await loadProjects();
       await open(DAY);
-      const hint = root.querySelector('.alert.info');
-      expect(hint?.textContent).toContain('You have no active projects yet');
+      const hint = root.querySelector('.noproj[role="status"]');
+      expect(hint?.textContent).toContain('No projects yet');
       expect(hint?.querySelector('a')?.getAttribute('href')).toBe('/projects');
       expect(root.querySelector('#paint-project')).toBeNull();
     });
@@ -200,15 +209,16 @@ describe('DayPage', () => {
       );
       await settle();
 
-      const alert = root.querySelector('.alert.error');
-      expect(alert?.textContent).toContain('Could not load entries: DB down');
+      const alert = root.querySelector('.banner[role="alert"]');
+      expect(alert?.textContent).toContain('Couldn’t load this day');
+      expect(alert?.textContent).toContain('DB down');
       expect(root.querySelector('[data-testid="day-empty"]')).toBeNull();
 
       alert!.querySelector<HTMLButtonElement>('button')!.click();
       expectReq('GET', '/api/v1/entries').flush([entry('a', 540, 60)]);
       await settle();
 
-      expect(root.querySelector('.alert.error')).toBeNull();
+      expect(root.querySelector('.banner')).toBeNull();
       expect(entryButtons()).toHaveLength(1);
     });
 
@@ -309,21 +319,108 @@ describe('DayPage', () => {
 
     it('announces the cursor position and booked state', async () => {
       await open(DAY, [entry('a', 480, 30)]);
-      const status = (): string => root.querySelector('p[role="status"]')?.textContent ?? '';
-      expect(status()).toContain('08:00, booked');
+      const status = (): string =>
+        root.querySelector('p[role="status"]')?.textContent?.trim() ?? '';
+      expect(status()).toBe('08:00, Alpha 08:00–08:30');
       press(grid(), 'ArrowDown');
       press(grid(), 'ArrowDown');
       fixture.detectChanges();
-      expect(status().trim()).toBe('08:30');
+      expect(status()).toBe('08:30, free');
+      press(grid(), 'ArrowDown', { shiftKey: true });
+      fixture.detectChanges();
+      expect(status()).toBe('Selected 08:30–09:00');
     });
 
-    it('does not start painting on a booked slot', async () => {
+    it('opens the entry under the cursor instead of painting over it', async () => {
       await open(DAY, [entry('a', 480, 30)]);
       press(grid(), 'Enter'); // cursor on 08:00, which is booked
       fixture.detectChanges();
       expect(root.querySelector('.preview')).toBeNull();
-      press(grid(), 'Enter');
+      expect(root.querySelector('form[aria-label="Edit entry"]')).not.toBeNull();
       http.expectNone('/api/v1/entries');
+    });
+
+    it('picks a project with a digit key', async () => {
+      await open(DAY, []);
+      press(grid(), '2');
+      press(grid(), 'Enter');
+      press(grid(), 'Enter');
+      const req = expectReq('POST', '/api/v1/entries');
+      expect(req.request.body).toMatchObject({ projectId: 'p2' });
+      req.flush(entry('new', 480, 15, { projectId: 'p2' }), { status: 201, statusText: 'Created' });
+      await settle();
+    });
+
+    it('confirms a booking with a toast whose Undo deletes it again', async () => {
+      await open(DAY, []);
+      press(grid(), 'Enter');
+      press(grid(), 'ArrowDown');
+      press(grid(), 'Enter');
+      expectReq('POST', '/api/v1/entries').flush(entry('new', 480, 30), {
+        status: 201,
+        statusText: 'Created',
+      });
+      await settle();
+
+      const service = TestBed.inject(ToastService);
+      const toast = service.toasts().at(-1)!;
+      expect(toast.message).toContain('Booked Alpha 08:00–08:30');
+      expect(entryButtons()[0].classList).toContain('fresh');
+
+      service.act(toast.id);
+      expectReq('DELETE', '/api/v1/entries/new').flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await settle();
+      expect(entryButtons()).toHaveLength(0);
+    });
+
+    it('Shift+ArrowRight lengthens the entry under the cursor', async () => {
+      await open(DAY, [entry('a', 480, 30)]);
+      press(grid(), 'ArrowRight', { shiftKey: true });
+      fixture.detectChanges();
+      expect(entryButtons()[0].style.getPropertyValue('--d')).toBe('45'); // optimistic
+      const req = expectReq('PATCH', '/api/v1/entries/a');
+      expect(req.request.body).toEqual({ startMinute: 480, durationMinutes: 45 });
+      req.flush(entry('a', 480, 45));
+      await settle();
+      expect(total()).toBe('0:45 h');
+    });
+
+    it('Alt+ArrowDown moves the entry under the cursor by one slot', async () => {
+      await open(DAY, [entry('a', 480, 30)]);
+      press(grid(), 'ArrowDown', { altKey: true });
+      const req = expectReq('PATCH', '/api/v1/entries/a');
+      expect(req.request.body).toEqual({ startMinute: 495, durationMinutes: 30 });
+      req.flush(entry('a', 495, 30));
+      await settle();
+    });
+
+    it('erases a range with the eraser: removes, trims and splits entries', async () => {
+      // 08:00-08:30 is removed, 08:45-09:30 is trimmed to 09:00-09:30.
+      await open(DAY, [entry('a', 480, 30), entry('b', 525, 45)]);
+      press(grid(), '0'); // eraser
+      press(grid(), 'Enter');
+      press(grid(), 'ArrowDown');
+      press(grid(), 'ArrowDown');
+      press(grid(), 'ArrowDown');
+      fixture.detectChanges();
+      expect(root.querySelector('.selbox.erase')).not.toBeNull();
+      press(grid(), 'Enter');
+
+      expectReq('DELETE', '/api/v1/entries/a').flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await settle();
+      const req = expectReq('PATCH', '/api/v1/entries/b');
+      expect(req.request.body).toEqual({ startMinute: 540, durationMinutes: 30 });
+      req.flush(entry('b', 540, 30));
+      await settle();
+
+      expect(entryButtons()).toHaveLength(1);
+      expect(toasts().at(-1)).toContain('Erased 08:00–09:00');
     });
 
     it('stops the range before a booked slot', async () => {
@@ -366,12 +463,8 @@ describe('DayPage', () => {
       );
       await settle();
 
-      expect(root.querySelector('.alert.error')?.textContent).toContain('Overlaps another entry.');
-      expect(entryButtons()).toHaveLength(0);
-
-      root.querySelector<HTMLButtonElement>('.alert.error button')!.click(); // Dismiss
-      fixture.detectChanges();
-      expect(root.querySelector('.alert.error')).toBeNull();
+      expect(toasts().at(-1)).toContain('Overlaps another entry.');
+      expect(entryButtons()).toHaveLength(0); // the optimistic placeholder is rolled back
     });
   });
 
@@ -382,9 +475,8 @@ describe('DayPage', () => {
       press(grid(), 'Enter');
       fixture.detectChanges();
 
-      expect(root.querySelector('.alert.error')?.textContent).toContain(
-        'Create or select a project before booking time.',
-      );
+      expect(toasts()).toContain('Create or select a project before booking time.');
+      expect(root.querySelector('.preview')).toBeNull();
       http.expectNone('/api/v1/entries');
     });
   });
@@ -410,6 +502,31 @@ describe('DayPage', () => {
       expect(req.request.body).toMatchObject({ startMinute: 540, durationMinutes: 45 });
       req.flush(entry('new', 540, 45), { status: 201, statusText: 'Created' });
       await settle();
+    });
+
+    it('drags the bottom handle of an entry to resize it', async () => {
+      await loadProjects(project('p1', 'Alpha'));
+      await open(DAY, [entry('a', 540, 30)]); // 09:00-09:30
+      const column = grid();
+      column.getBoundingClientRect = () => new DOMRect(0, 100, 200, 960);
+      const pointer = (target: Element, type: string, clientY: number): void => {
+        const event = new MouseEvent(type, { clientY, button: 0, bubbles: true });
+        Object.defineProperty(event, 'pointerId', { value: 1 });
+        target.dispatchEvent(event);
+      };
+      const handle = entryButtons()[0].querySelector('.hd.b')!;
+
+      pointer(handle, 'pointerdown', 100 + 37 * 10 + 5);
+      pointer(column, 'pointermove', 100 + 39 * 10 + 5); // slot 39 -> ends 10:00
+      fixture.detectChanges();
+      expect(entryButtons()[0].style.getPropertyValue('--d')).toBe('60');
+      pointer(column, 'pointerup', 100 + 39 * 10 + 5);
+
+      const req = expectReq('PATCH', '/api/v1/entries/a');
+      expect(req.request.body).toEqual({ startMinute: 540, durationMinutes: 60 });
+      req.flush(entry('a', 540, 60));
+      await settle();
+      expect(total()).toBe('1:00 h');
     });
   });
 
@@ -520,7 +637,8 @@ describe('DayPage', () => {
         { status: 500, statusText: 'Server Error' },
       );
       await settle();
-      expect(root.querySelector('.alert.error')?.textContent).toContain('nope');
+      expect(toasts().at(-1)).toContain('nope');
+      expect(entryButtons()).toHaveLength(1); // restored
     });
 
     it('closes the editor when the date changes', async () => {

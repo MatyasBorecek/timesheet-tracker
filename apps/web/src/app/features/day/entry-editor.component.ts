@@ -20,6 +20,7 @@ import {
   findOverlap,
   rangeBetween,
 } from '../../shared/grid/grid-math';
+import { IconComponent } from '../../shared/ui/icon.component';
 import { EntriesStore } from '../../stores/entries.store';
 import { ProjectsStore } from '../../stores/projects.store';
 
@@ -39,7 +40,7 @@ const optionsFrom = (first: number): TimeOption[] => {
 /** Inline editor for one entry: project, start, end, note; save or delete. */
 @Component({
   selector: 'app-entry-editor',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form
@@ -49,18 +50,29 @@ const optionsFrom = (first: number): TimeOption[] => {
       aria-label="Edit entry"
       novalidate
     >
-      <div class="row">
-        <div class="field">
-          <label for="ed-project">Project</label>
-          <select id="ed-project" formControlName="projectId">
-            @for (project of projectChoices(); track project.id) {
-              <option [value]="project.id">{{ project.name }}</option>
-            }
-          </select>
-        </div>
+      <div class="card-h">
+        <span class="eyebrow">Edit entry</span>
+        <button
+          class="st-btn sm icon ghost"
+          type="button"
+          aria-label="Close editor"
+          (click)="closed.emit()"
+        >
+          <app-icon name="x" />
+        </button>
+      </div>
+      <div class="field">
+        <label for="ed-project">Project</label>
+        <select id="ed-project" class="st-select" formControlName="projectId">
+          @for (project of projectChoices(); track project.id) {
+            <option [value]="project.id">{{ project.name }}</option>
+          }
+        </select>
+      </div>
+      <div class="times">
         <div class="field">
           <label for="ed-start">Start</label>
-          <select id="ed-start" formControlName="start">
+          <select id="ed-start" class="st-select num" formControlName="start">
             @for (option of startOptions; track option.minute) {
               <option [ngValue]="option.minute">{{ option.label }}</option>
             }
@@ -68,7 +80,7 @@ const optionsFrom = (first: number): TimeOption[] => {
         </div>
         <div class="field">
           <label for="ed-end">End</label>
-          <select id="ed-end" formControlName="end">
+          <select id="ed-end" class="st-select num" formControlName="end">
             @for (option of endOptions; track option.minute) {
               <option [ngValue]="option.minute">{{ option.label }}</option>
             }
@@ -77,37 +89,59 @@ const optionsFrom = (first: number): TimeOption[] => {
       </div>
       <div class="field">
         <label for="ed-note">Note</label>
-        <input id="ed-note" type="text" formControlName="note" maxlength="500" />
+        <input id="ed-note" class="st-input" type="text" formControlName="note" maxlength="500" />
         @if (form.controls.note.errors?.['server']; as message) {
-          <span class="field-error">{{ message }}</span>
+          <span class="err field-error">{{ message }}</span>
         }
       </div>
       @if (timeError(); as message) {
-        <div class="field-error" role="alert">{{ message }}</div>
+        <div class="err field-error" role="alert">{{ message }}</div>
       }
       @if (formError(); as message) {
-        <div class="alert error" role="alert">{{ message }}</div>
+        <div class="err" role="alert">{{ message }}</div>
       }
-      <div class="row">
-        <button class="btn primary" type="submit" [disabled]="busy() || pending()">Save</button>
+      <div class="actions">
+        <button class="st-btn sm primary" type="submit" [disabled]="busy() || pending()">
+          <app-icon name="check" /> Save
+        </button>
+        <button class="st-btn sm ghost" type="button" (click)="closed.emit()">Cancel</button>
         <button
-          class="btn danger"
+          class="st-btn sm danger-o"
           type="button"
           [disabled]="busy() || pending()"
           (click)="remove()"
         >
-          Delete
+          <app-icon name="trash" /> Delete
         </button>
-        <button class="btn" type="button" (click)="closed.emit()">Cancel</button>
         @if (pending()) {
-          <span class="muted">Saving…</span>
+          <span class="help">Saving…</span>
         }
       </div>
     </form>
   `,
   styles: `
     .editor {
-      margin-bottom: var(--space-3);
+      display: grid;
+      gap: 14px;
+    }
+    .card-h {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .times {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .actions .danger-o {
+      margin-left: auto;
     }
   `,
 })
@@ -141,9 +175,14 @@ export class EntryEditorComponent {
   });
 
   constructor() {
+    // Realtime echoes replace the entry object; only reset when another entry is shown or nothing
+    // was typed yet, so an echo of our own write never wipes the user's input.
+    let shownId: string | null = null;
     effect(() => {
       const entry = this.entry();
       untracked(() => {
+        if (entry.id === shownId && this.form.dirty) return;
+        shownId = entry.id;
         this.form.reset({
           projectId: entry.projectId,
           start: entry.startMinute,

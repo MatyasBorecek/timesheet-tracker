@@ -283,4 +283,14 @@ describe('EntryEditorComponent', () => {
     expect(selectedLabel('ed-start')).toBe('11:00');
     expect(selectedLabel('ed-end')).toBe('12:00');
   });
+
+  it('keeps typed input when the same entry is replaced by a realtime echo', async () => {
+    choose('ed-end', '10:30');
+    fixture.componentRef.setInput('entry', { ...a, updatedAt: '2026-03-10T10:00:00Z' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(selectedLabel('ed-end')).toBe('10:30');
+  });
 });
